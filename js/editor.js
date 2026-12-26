@@ -1,0 +1,7084 @@
+(() => {
+  /* ---------- Gold Box editor: textures (all patterns are drawn in code, on a tile that repeats without seams) ---------- */
+  const rngOf = (s) => {
+    let a = 2166136261;
+    for (const c of String(s)) a = Math.imul(a ^ c.charCodeAt(0), 16777619);
+    return () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+  const TT = 512,
+    around = (x, f) => {
+      for (const a of [-TT, 0, TT])
+        for (const b of [-TT, 0, TT]) {
+          x.save();
+          x.translate(a, b);
+          f();
+          x.restore();
+        }
+    };
+  const lattice = (p, r) => {
+    const g = Float32Array.from({ length: p * p }, r);
+    return (u, v) => {
+      u *= p;
+      v *= p;
+      const i = Math.floor(u),
+        j = Math.floor(v),
+        s = (q) => q * q * (3 - 2 * q),
+        a = s(u - i),
+        b = s(v - j),
+        G = (m, n) => g[(((n % p) + p) % p) * p + (((m % p) + p) % p)];
+      return (G(i, j) * (1 - a) + G(i + 1, j) * a) * (1 - b) + (G(i, j + 1) * (1 - a) + G(i + 1, j + 1) * a) * b;
+    };
+  };
+  const cloud = (r, p, n = 4) => {
+    const l = Array.from({ length: n }, (_, i) => lattice(p << i, r));
+    return (u, v) => {
+      let s = 0,
+        a = 0.5;
+      for (const f of l) {
+        s += f(u, v) * a;
+        a /= 2;
+      }
+      return s / (1 - 0.5 ** n);
+    };
+  };
+  const cells = (r, g) => {
+    const P = Array.from({ length: g * g }, () => [r() * 0.8 + 0.1, r() * 0.8 + 0.1, r()]);
+    return (u, v) => {
+      u *= g;
+      v *= g;
+      const i = Math.floor(u),
+        j = Math.floor(v);
+      let a = 9,
+        b = 9,
+        id = 0;
+      for (let m = -1; m < 2; m++)
+        for (let n = -1; n < 2; n++) {
+          const q = P[((((j + n) % g) + g) % g) * g + ((((i + m) % g) + g) % g)],
+            d = Math.hypot(i + m + q[0] - u, j + n + q[1] - v);
+          if (d < a) {
+            b = a;
+            a = d;
+            id = q[2];
+          } else if (d < b) b = d;
+        }
+      return [a, b, id];
+    };
+  };
+  const blend = (a, b, t) => {
+    t = clamp(t, 0, 1);
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  };
+  const pixels = (x, S, f) => {
+    const c = mk(S),
+      y = c.getContext('2d'),
+      d = y.createImageData(S, S);
+    for (let j = 0, k = 0; j < S; j++)
+      for (let i = 0; i < S; i++, k += 4) {
+        const q = f(i / S, j / S);
+        d.data[k] = q[0];
+        d.data[k + 1] = q[1];
+        d.data[k + 2] = q[2];
+        d.data[k + 3] = 255;
+      }
+    y.putImageData(d, 0, 0);
+    x.drawImage(c, 0, 0, TT, TT);
+  };
+  const blob = (x, cx, cy, r, R, n = 9) => {
+    const p = Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * 6.283,
+        q = r * (0.55 + R() * 0.8);
+      return [cx + Math.cos(a) * q, cy + Math.sin(a) * q * 0.75];
+    });
+    x.beginPath();
+    p.forEach((a, i) => {
+      const b = p[(i + 1) % n],
+        m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      i ? x.quadraticCurveTo(...a, ...m) : x.moveTo(...m);
+    });
+    x.quadraticCurveTo(...p[0], (p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2);
+    x.fill();
+  };
+  const poly = (x, p) => {
+    x.beginPath();
+    p.forEach((q) => x.lineTo(...q));
+    x.closePath();
+  };
+  // x = canvas in 512 units, c = 4 colours, R = random, S = real pixel size
+  const PATTERN = {
+    plain(x, c, R, S) {
+      const f = cloud(R, 6),
+        a = rgb(c[0]),
+        b = rgb(c[1]);
+      pixels(x, S, (u, v) => blend(a, b, f(u, v) * 0.5 - 0.12));
+    },
+    blobs(x, c, R) {
+      for (const [k, n, r] of [
+        [1, 9, 85],
+        [2, 9, 60],
+        [3, 7, 38],
+      ])
+        for (let i = 0; i < n; i++) {
+          const X = R() * TT,
+            Y = R() * TT,
+            s = R() * 1e9;
+          x.fillStyle = c[k];
+          around(x, () => blob(x, X, Y, r, rngOf(s)));
+        }
+    },
+    pixels(x, c, R) {
+      const f = cloud(R, 4, 3),
+        g = cloud(R, 6, 2);
+      for (let i = 0; i < 32; i++)
+        for (let j = 0; j < 32; j++) {
+          const a = f(i / 32, j / 32) + (R() - 0.5) * 0.1,
+            b = g(i / 32, j / 32) + (R() - 0.5) * 0.1;
+          x.fillStyle = c[b > 0.62 ? 3 : a > 0.56 ? 1 : a < 0.42 ? 2 : 0];
+          x.fillRect(i * 16, j * 16, 16.5, 16.5);
+        }
+    },
+    splinter(x, c, R) {
+      for (let i = 0; i < 26; i++) {
+        const X = R() * TT,
+          Y = R() * TT,
+          a = R() * 6.28,
+          l = 60 + R() * 110,
+          w = 25 + R() * 45;
+        x.fillStyle = c[1 + (i % 3)];
+        const p = [
+          [-l, 0],
+          [l * 0.2, -w],
+          [l, w * 0.3],
+          [-l * 0.1, w * 0.8],
+        ].map(([u, v]) => [X + u * Math.cos(a) - v * Math.sin(a), Y + u * Math.sin(a) + v * Math.cos(a)]);
+        around(x, () => {
+          poly(x, p);
+          x.fill();
+        });
+      }
+    },
+    claws(x, c, R) {
+      for (let i = 0; i < 15; i++) {
+        const X = R() * TT,
+          Y = (i / 15) * TT,
+          l = 90 + R() * 90,
+          w = 9 + R() * 13,
+          s = i % 2 ? 1 : -1,
+          b = R() * 30 - 15;
+        x.fillStyle = c[1 + (i % 4 === 3)];
+        around(x, () => {
+          x.beginPath();
+          x.moveTo(X - l * s, Y - 14);
+          x.quadraticCurveTo(X, Y + b - w, X + l * s, Y + 16);
+          x.quadraticCurveTo(X, Y + b + w, X - l * s, Y - 14);
+          x.fill();
+        });
+      }
+    },
+    hazard(x, c) {
+      x.fillStyle = c[1];
+      for (let i = -4; i < 5; i++) {
+        poly(x, [
+          [i * 128, 512],
+          [i * 128 + 64, 512],
+          [i * 128 + 576, 0],
+          [i * 128 + 512, 0],
+        ]);
+        x.fill();
+      }
+    },
+    chevrons(x, c) {
+      for (let j = -1; j < 5; j++)
+        for (let i = 0; i < 4; i++) {
+          x.fillStyle = c[1 + ((j + 4) % 2)];
+          const X = i * 128,
+            Y = j * 128;
+          poly(x, [
+            [X, Y + 64],
+            [X + 64, Y],
+            [X + 128, Y + 64],
+            [X + 128, Y + 112],
+            [X + 64, Y + 48],
+            [X, Y + 112],
+          ]);
+          x.fill();
+        }
+    },
+    hexes(x, c, R) {
+      const w = 64,
+        h = TT / 8,
+        k = h / 1.5;
+      for (let j = 0; j < 8; j++)
+        for (let i = 0; i < 8; i++) {
+          const q = R(),
+            X = i * w + (j % 2 ? w / 2 : 0),
+            Y = j * h;
+          x.fillStyle = q > 0.88 ? c[3] : q > 0.6 ? c[1] : q > 0.3 ? c[2] : c[0];
+          around(x, () => {
+            poly(
+              x,
+              Array.from({ length: 6 }, (_, a) => [X + Math.sin(a * 1.0472) * k * 0.8, Y + Math.cos(a * 1.0472) * k * 0.92]),
+            );
+            x.fill();
+          });
+        }
+    },
+    scales(x, c) {
+      for (let j = 16; j >= -2; j--)
+        for (let i = -1; i < 9; i++) {
+          const X = i * 64 + (j & 1 ? 32 : 0),
+            Y = j * 32,
+            g = x.createRadialGradient(X, Y, 4, X, Y, 42);
+          g.addColorStop(0, c[1]);
+          g.addColorStop(0.75, c[0]);
+          g.addColorStop(0.86, c[2]);
+          g.addColorStop(1, c[2]);
+          x.fillStyle = g;
+          x.beginPath();
+          x.arc(X, Y, 40, 0, 7);
+          x.fill();
+        }
+    },
+    circuit(x, c, R) {
+      x.lineWidth = 5;
+      x.lineJoin = 'round';
+      for (let i = 0; i < 26; i++) {
+        let X = ((R() * 16) | 0) * 32 + 16,
+          Y = ((R() * 16) | 0) * 32 + 16;
+        const p = [[X, Y]];
+        let d = (R() * 4) | 0;
+        for (let k = 0; k < 3; k++) {
+          const l = 32 * (1 + ((R() * 3) | 0));
+          X += [1, 0, -1, 0][d] * l;
+          Y += [0, 1, 0, -1][d] * l;
+          p.push([X, Y]);
+          d = (d + (R() < 0.5 ? 1 : 3)) % 4;
+        }
+        const col = c[1 + (i % 3 === 0)];
+        around(x, () => {
+          x.strokeStyle = x.fillStyle = col;
+          x.beginPath();
+          p.forEach((q) => x.lineTo(...q));
+          x.stroke();
+          for (const q of [p[0], p.at(-1)]) {
+            x.beginPath();
+            x.arc(...q, 9, 0, 7);
+            x.fill();
+          }
+        });
+      }
+    },
+    waves(x, c) {
+      x.lineWidth = 17;
+      for (let j = -1; j < 10; j++) {
+        x.strokeStyle = c[1 + ((j + 3) % 3)];
+        x.beginPath();
+        for (let i = -10; i <= 522; i += 6) x.lineTo(i, (j * TT) / 9 + Math.sin((i / TT) * 6.2832 * 3) * 17);
+        if (j < 9 || 1) x.stroke();
+      }
+    },
+    tartan(x, c) {
+      for (const [o, w, k, a] of [
+        [0, 70, 1, 0.6],
+        [128, 26, 2, 0.65],
+        [200, 9, 3, 0.9],
+        [256, 70, 1, 0.6],
+        [384, 26, 2, 0.65],
+        [456, 9, 3, 0.9],
+      ]) {
+        x.globalAlpha = a;
+        x.fillStyle = c[k];
+        x.fillRect(o, 0, w, TT);
+        x.fillRect(0, o, TT, w);
+      }
+      x.globalAlpha = 0.1;
+      x.strokeStyle = '#000';
+      x.lineWidth = 2;
+      for (let i = -64; i < 64; i++) {
+        x.beginPath();
+        x.moveTo(i * 8, TT);
+        x.lineTo(i * 8 + TT, 0);
+        x.stroke();
+      }
+      x.globalAlpha = 1;
+    },
+    contour(x, c, R, S) {
+      const f = cloud(R, 3, 3),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const h = f(u, v) * 13,
+          k = Math.abs((h % 1) - 0.5);
+        return blend(blend(q[0], q[1], (h / 13 - 0.25) * 2), Math.floor(h) % 4 ? q[2] : q[3], (k - 0.4) * 22);
+      });
+    },
+    embers(x, c, R, S) {
+      const f = cells(R, 7),
+        g = cloud(R, 5),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const w = g(u, v),
+          [a, b] = f(u + w * 0.06, v + w * 0.06),
+          d = (b - a) * (1.1 - w * 0.4);
+        return d < 0.07 ? blend(q[3], q[2], d / 0.07) : d < 0.2 ? blend(q[2], q[0], (d - 0.07) / 0.13) : blend(q[0], q[1], w * 0.9 - 0.2);
+      });
+    },
+    frost(x, c, R, S) {
+      const f = cells(R, 6),
+        k = cells(R, 13),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const [a, b, i] = f(u, v),
+          [m, n] = k(u, v);
+        return blend(
+          blend(blend(q[0], q[1], i), q[2], Math.max(0, a - 0.1) * 0.7),
+          q[3],
+          Math.max(1 - (b - a) * 14, (1 - (n - m) * 11) * 0.5),
+        );
+      });
+    },
+    facets(x, c, R) {
+      const n = 8,
+        s = TT / n,
+        P = Array.from({ length: n * n }, () => [R() * 0.7 - 0.35, R() * 0.7 - 0.35]),
+        at = (i, j) => {
+          const p = P[(j % n) * n + (i % n)];
+          return [(i + p[0]) * s, (j + p[1]) * s];
+        };
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++)
+          for (const t of [
+            [at(i, j), at(i + 1, j), at(i, j + 1)],
+            [at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)],
+          ]) {
+            const col = hex(blend(rgb(c[(R() * 4) | 0]), rgb(c[0]), R() * 0.7));
+            around(x, () => {
+              x.fillStyle = x.strokeStyle = col;
+              x.lineWidth = 1;
+              poly(x, t);
+              x.fill();
+              x.stroke();
+            });
+          }
+    },
+    terrazzo(x, c, R) {
+      for (let i = 0; i < 90; i++) {
+        const X = R() * TT,
+          Y = R() * TT,
+          r = 6 + R() * 20,
+          a = R() * 6,
+          n = 4 + ((R() * 3) | 0),
+          p = Array.from({ length: n }, (_, k) => {
+            const q = a + (k / n) * 6.283,
+              z = r * (0.6 + R() * 0.5);
+            return [X + Math.cos(q) * z, Y + Math.sin(q) * z];
+          });
+        x.fillStyle = c[1 + (i % 3)];
+        around(x, () => {
+          poly(x, p);
+          x.fill();
+        });
+      }
+    },
+    starry(x, c, R) {
+      for (let i = 0; i < 26; i++) {
+        const X = (((i % 5) + 0.5 + R() * 0.5) * TT) / 5,
+          Y = ((((i / 5) | 0) + 0.3 + R() * 0.5) * TT) / 5,
+          r = 14 + R() * 26,
+          a = R() * 6;
+        x.fillStyle = c[1 + (i % 3)];
+        around(x, () => {
+          x.save();
+          x.translate(X, Y);
+          x.rotate(a);
+          starPath(x, 0, 0, r);
+          x.fill();
+          x.restore();
+        });
+      }
+    },
+    carbon(x, c) {
+      for (let i = 0; i < 16; i++)
+        for (let j = 0; j < 16; j++) {
+          const u = (i + j) % 4 < 2,
+            g = u ? x.createLinearGradient(i * 32, 0, i * 32 + 32, 0) : x.createLinearGradient(0, j * 32, 0, j * 32 + 32);
+          g.addColorStop(0, c[1]);
+          g.addColorStop(0.5, c[2]);
+          g.addColorStop(1, c[0]);
+          x.fillStyle = g;
+          x.fillRect(i * 32, j * 32, 32, 32);
+        }
+    },
+    dots(x, c) {
+      for (let j = 0; j < 16; j++)
+        for (let i = 0; i < 16; i++) {
+          const r = 3 + 14 * (0.5 - 0.5 * Math.cos((j / 16) * 6.283));
+          x.fillStyle = c[1 + (((i + j) >> 2) % 2)];
+          x.beginPath();
+          x.arc(i * 32 + 16, j * 32 + 16, r, 0, 7);
+          x.fill();
+        }
+    },
+    bricks(x, c, R) {
+      for (let j = 0; j < 12; j++)
+        for (let i = -1; i < 6; i++) {
+          if (i === -1 && !(j % 2)) continue;
+          const k = rngOf(j + '-' + ((i + 6) % 6))(),
+            h = TT / 12,
+            w = TT / 6;
+          x.fillStyle = hex(blend(rgb(c[1]), rgb(c[2]), k));
+          x.fillRect(i * w + (j % 2 ? w / 2 : 0) + 3, j * h + 3, w - 6, h - 6);
+        }
+    },
+    leaves(x, c, R) {
+      for (let i = 0; i < 34; i++) {
+        const X = R() * TT,
+          Y = R() * TT,
+          a = R() * 6.28,
+          r = 34 + R() * 34;
+        x.fillStyle = c[1 + (i % 3)];
+        around(x, () => {
+          x.save();
+          x.translate(X, Y);
+          x.rotate(a);
+          x.beginPath();
+          x.moveTo(-r, 0);
+          x.quadraticCurveTo(0, -r * 0.75, r, 0);
+          x.quadraticCurveTo(0, r * 0.75, -r, 0);
+          x.fill();
+          x.strokeStyle = c[0];
+          x.lineWidth = 3;
+          x.beginPath();
+          x.moveTo(-r, 0);
+          x.lineTo(r * 0.7, 0);
+          x.stroke();
+          x.restore();
+        });
+      }
+    },
+    knit(x, c, R) {
+      const n = 32,
+        s = TT / n;
+      for (let j = -1; j <= n; j++)
+        for (let i = 0; i < n; i++) {
+          const J = (j + n) % n,
+            a = J % 16,
+            d = Math.abs((i % 16) - 7.5) + Math.abs(a - 7.5);
+          x.fillStyle = c[a === 0 || a === 15 ? 3 : d < 3.2 ? 1 : d > 5 && d < 7 ? 2 : 0];
+          for (const q of [-1, 1]) {
+            x.beginPath();
+            x.ellipse((i + 0.5) * s + q * s * 0.22, (j + 0.5) * s, s * 0.24, s * 0.62, q * -0.45, 0, 7);
+            x.fill();
+          }
+        }
+    },
+    bolts(x, c, R) {
+      for (let i = 0; i < 16; i++) {
+        const X = ((i % 4) + 0.5 + ((i >> 2) % 2) * 0.5) * 128,
+          Y = ((i >> 2) + 0.5) * 128,
+          s = 46 + R() * 14;
+        x.fillStyle = c[1 + (i % 3)];
+        around(x, () => {
+          poly(
+            x,
+            [
+              [0.1, -1],
+              [-0.55, 0.15],
+              [-0.08, 0.15],
+              [-0.25, 1],
+              [0.55, -0.25],
+              [0.08, -0.25],
+              [0.4, -1],
+            ].map(([u, v]) => [X + u * s, Y + v * s]),
+          );
+          x.fill();
+        });
+      }
+    },
+    splats(x, c, R) {
+      for (let i = 0; i < 20; i++) {
+        const X = R() * TT,
+          Y = R() * TT,
+          r = 18 + R() * 34,
+          s = R() * 1e9;
+        x.fillStyle = c[1 + (i % 3)];
+        around(x, () => {
+          const q = rngOf(s);
+          x.beginPath();
+          x.arc(X, Y, r, 0, 7);
+          x.fill();
+          for (let k = 0; k < 11; k++) {
+            const a = q() * 6.28,
+              d = r * (0.9 + q() * 0.9),
+              z = r * (0.08 + q() * 0.22);
+            x.beginPath();
+            x.arc(X + Math.cos(a) * d, Y + Math.sin(a) * d, z, 0, 7);
+            x.fill();
+            x.lineWidth = z;
+            x.strokeStyle = x.fillStyle;
+            x.beginPath();
+            x.moveTo(X, Y);
+            x.lineTo(X + Math.cos(a) * d, Y + Math.sin(a) * d);
+            x.stroke();
+          }
+        });
+      }
+    },
+    marble(x, c, R, S) {
+      const f = cloud(R, 3, 5),
+        g = cloud(R, 4, 4),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const a = Math.abs(f(u, v) - 0.5) * 2,
+          b = Math.abs(g(u, v) - 0.5) * 2;
+        return blend(blend(blend(q[0], q[1], g(u, v) * 1.4 - 0.4), q[2], 1 - a * 9), q[3], (1 - b * 22) * 0.9);
+      });
+    },
+    rust(x, c, R, S) {
+      const f = cloud(R, 4, 6),
+        g = cloud(R, 9, 4),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const a = f(u, v),
+          b = g(u, v);
+        return a > 0.55 ? blend(q[2], q[3], (b - 0.35) * 2.5) : blend(q[a > 0.52 ? 1 : 0], q[1], (b - 0.5) * 1.2);
+      });
+    },
+    neon(x, c, R) {
+      for (const [w, a] of [
+        [16, 0.18],
+        [8, 0.35],
+        [3, 1],
+      ]) {
+        x.globalAlpha = a;
+        x.lineWidth = w;
+        for (let i = 0; i < 9; i++) {
+          x.strokeStyle = c[1 + (i % 4 === 0)];
+          x.beginPath();
+          x.moveTo(i * 64, 0);
+          x.lineTo(i * 64, TT);
+          x.moveTo(0, i * 64);
+          x.lineTo(TT, i * 64);
+          x.stroke();
+        }
+      }
+      x.globalAlpha = 1;
+    },
+    plates(x, c, R) {
+      for (let j = 0; j < 4; j++)
+        for (let i = 0; i < 4; i++) {
+          x.fillStyle = hex(blend(rgb(c[0]), rgb(c[1]), R()));
+          x.fillRect(i * 128, j * 128, 128, 128);
+          x.strokeStyle = c[2];
+          x.lineWidth = 5;
+          x.strokeRect(i * 128, j * 128, 128, 128);
+          x.fillStyle = c[3];
+          for (const [a, b] of [
+            [16, 16],
+            [112, 16],
+            [16, 112],
+            [112, 112],
+          ]) {
+            x.beginPath();
+            x.arc(i * 128 + a, j * 128 + b, 5, 0, 7);
+            x.fill();
+          }
+        }
+    },
+    flames(x, c, R) {
+      [
+        [1, 512, 190],
+        [2, 512, 130],
+        [3, 512, 72],
+      ].forEach(([k, y, h], n) => {
+        x.fillStyle = c[k];
+        x.beginPath();
+        x.moveTo(0, y);
+        for (let i = 0; i < 8; i++) {
+          const X = i * 64;
+          x.lineTo(X, y - h * 0.35);
+          x.bezierCurveTo(X + 6, y - h, X + 46, y - h * 0.9, X + 34 + n * 4, y - h * 1.75 - ((i * 37) % 60));
+          x.bezierCurveTo(X + 74, y - h, X + 40, y - h * 0.6, X + 64, y - h * 0.35);
+        }
+        x.lineTo(TT, y);
+        x.fill();
+      });
+    },
+  };
+  Object.assign(PATTERN, {
+    // materials
+    polished(x, c, R, S) {
+      const f = cloud(R, 2, 2),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const h = Math.sin((v * 2 + f(u, v) * 1.1) * 6.2832) * 0.5 + 0.5;
+        return h > 0.8 ? blend(q[1], q[3], (h - 0.8) * 5) : h > 0.4 ? blend(q[0], q[1], (h - 0.4) * 2.5) : blend(q[2], q[0], h * 2.5);
+      });
+    },
+    brushed(x, c, R, S) {
+      const l = Float32Array.from({ length: S }, R),
+        q = c.map(rgb),
+        f = lattice(6, R);
+      pixels(x, S, (u, v) => {
+        const i = (v * S) | 0;
+        return blend(blend(q[0], q[1], (l[i] * 0.6 + l[(i + 1) % S] * 0.4) * 0.75), q[2], Math.max(0, f(u, v) - 0.45) * 0.9);
+      });
+    },
+    hammered(x, c, R, S) {
+      const f = cells(R, 9),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const [a, b, i] = f(u, v),
+          e = b - a;
+        return e < 0.12 ? blend(q[2], q[0], e / 0.12) : blend(blend(q[0], q[1], i * 0.8), q[3], Math.max(0, 0.42 - a) * 1.1);
+      });
+    },
+    planks(x, c, R, S) {
+      const g = lattice(8, R),
+        l = Array.from({ length: 5 }, R),
+        n = cloud(R, 4, 3),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const p = u * 5,
+          i = p | 0,
+          e = Math.min(p - i, 1 - p + i),
+          w = Math.sin((g((u * 3) % 1, v) * 5 + n(u, v) * 9 + p * 5) * 3) * 0.5 + 0.5;
+        return e < 0.035 ? q[2] : blend(blend(q[0], q[1], l[i] * 0.7), q[2], w * 0.32);
+      });
+    },
+    leather(x, c, R, S) {
+      const f = cells(R, 24),
+        n = cloud(R, 3, 3),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const [a, b] = f(u, v);
+        return blend(blend(q[0], q[1], n(u, v)), q[2], 1 - (b - a) * 4.5);
+      });
+    },
+    stone(x, c, R, S) {
+      const f = cloud(R, 5, 6),
+        g = cells(R, 4),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const n = f(u, v),
+          [a, b] = g(u + n * 0.05, v + n * 0.05);
+        return b - a < 0.035 ? q[2] : blend(blend(q[0], q[1], (n - 0.3) * 2.2), q[3], (n - 0.62) * 3);
+      });
+    },
+    glitter(x, c, R, S) {
+      const q = c.map(rgb);
+      pixels(x, S, () => {
+        const r = R();
+        return r > 0.965 ? q[3] : r > 0.8 ? q[1] : r < 0.22 ? q[2] : q[0];
+      });
+      for (let i = 0; i < 60; i++) {
+        const X = R() * TT,
+          Y = R() * TT,
+          r = 2 + R() * 6;
+        x.fillStyle = c[3];
+        around(x, () => {
+          poly(x, [
+            [X, Y - r],
+            [X + r * 0.2, Y - r * 0.2],
+            [X + r, Y],
+            [X + r * 0.2, Y + r * 0.2],
+            [X, Y + r],
+            [X - r * 0.2, Y + r * 0.2],
+            [X - r, Y],
+            [X - r * 0.2, Y - r * 0.2],
+          ]);
+          x.fill();
+        });
+      }
+    },
+    tread(x, c) {
+      for (let j = 0; j < 8; j++)
+        for (let i = 0; i < 8; i++) {
+          x.save();
+          x.translate(i * 64 + 32, j * 64 + 32);
+          x.rotate((i + j) % 2 ? 0.785 : -0.785);
+          for (const [o, k] of [
+            [3, 2],
+            [0, 1],
+            [-2, 3],
+          ]) {
+            x.globalAlpha = k === 3 ? 0.5 : 1;
+            x.fillStyle = c[k];
+            x.beginPath();
+            x.ellipse(o, o, k === 3 ? 20 : 27, k === 3 ? 3 : 8, 0, 0, 7);
+            x.fill();
+          }
+          x.restore();
+        }
+    },
+    quilt(x, c, R, S) {
+      const q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const a = ((((u + v) * 5) % 1) + 1) % 1,
+          b = ((((u - v) * 5) % 1) + 1) % 1,
+          e = Math.min(a, 1 - a, b, 1 - b),
+          h = (a - b) * 0.5 + 0.5;
+        return e < 0.03 ? q[2] : blend(blend(q[2], q[0], e * 5), q[1], e > 0.1 ? (1 - h) * 0.7 : 0);
+      });
+    },
+    gems(x, c, R) {
+      const s = 128;
+      for (let j = 0; j < 4; j++)
+        for (let i = 0; i < 4; i++) {
+          const X = i * s + 64,
+            Y = j * s + 64,
+            o = (t, r) => [X + Math.cos(t) * r, Y + Math.sin(t) * r];
+          for (let k = 0; k < 8; k++) {
+            const a = k * 0.7854 + 0.3927,
+              b = a + 0.7854;
+            x.fillStyle = c[[1, 0, 2, 2, 0, 1, 3, 1][(k + 5) % 8]];
+            poly(x, [o(a, 60), o(b, 60), o(b, 32), o(a, 32)]);
+            x.fill();
+          }
+          x.fillStyle = c[(i + j) % 2];
+          poly(
+            x,
+            Array.from({ length: 8 }, (_, k) => o(k * 0.7854 + 0.3927, 32)),
+          );
+          x.fill();
+        }
+    },
+    velvet(x, c, R, S) {
+      const f = cloud(R, 3, 3),
+        g = cloud(R, 40, 2),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => blend(blend(q[2], q[0], f(u, v) * 1.5 - 0.1), q[1], (f(v, u) - 0.5) * 2 + (g(u, v) - 0.5) * 0.5));
+    },
+    holo(x, c, R, S) {
+      const f = cloud(R, 2, 3),
+        q = c.map(rgb);
+      pixels(x, S, (u, v) => {
+        const h = ((((f(u, v) * 7) % 1) + 1) % 1) * 4,
+          i = h | 0;
+        return blend(q[i % 4], q[(i + 1) % 4], h - i);
+      });
+    },
+  });
+  /* [name, pattern, colours, group] */
+  const TEX2 = [
+    ['Polished Gold', 'polished', '#d99a1c #f7cf55 #7a4c06 #fffbe0', 'Metal'],
+    ['Rose Gold', 'polished', '#c9806a #efb8a2 #6e3427 #fff3ec', 'Metal'],
+    ['Silver', 'polished', '#a3adb5 #d7dee3 #4d565d #ffffff', 'Metal'],
+    ['Black Chrome', 'polished', '#2c3036 #5b646e #0b0c0e #dfe8f2', 'Metal'],
+    ['Brushed Gold', 'brushed', '#c98d1e #f0c65c #ffe9a8 #ffffff', 'Metal'],
+    ['Brushed Steel', 'brushed', '#7f8a92 #bcc5cb #e8edf0 #ffffff', 'Metal'],
+    ['Hammered Gold', 'hammered', '#c98a18 #eebd45 #6d4405 #fff0b0', 'Metal'],
+    ['Hammered Copper', 'hammered', '#a9552b #d98452 #4d210d #ffd9bd', 'Metal'],
+    ['Tread Plate', 'tread', '#7b858c #aab4ba #3c4348 #ffffff', 'Metal'],
+    ['Gold Tread', 'tread', '#c98d1e #f2c14e #6b4306 #fff4cf', 'Metal'],
+    ['Oak', 'planks', '#b9803f #d6a261 #5e3a17 #ffffff', 'Wood'],
+    ['Walnut', 'planks', '#6b4226 #8a5a36 #2e1a0d #ffffff', 'Wood'],
+    ['Driftwood', 'planks', '#a8a294 #c9c4b6 #5d584c #ffffff', 'Wood'],
+    ['Red Timber', 'planks', '#a33a26 #c65a3c #451109 #ffffff', 'Wood'],
+    ['Saddle', 'leather', '#9a5a2b #b97845 #4a260d #ffffff', 'Cloth'],
+    ['Black Leather', 'leather', '#2b2927 #45413d #0f0e0d #ffffff', 'Cloth'],
+    ['Royal Quilt', 'quilt', '#6b2fb3 #a673ea #32105f #ffffff', 'Cloth'],
+    ['Rose Quilt', 'quilt', '#d8547e #f79ab5 #7d1f41 #ffffff', 'Cloth'],
+    ['Red Velvet', 'velvet', '#a3142b #df3f55 #4d0412 #ffffff', 'Cloth'],
+    ['Blue Velvet', 'velvet', '#1c3c9a #4d78e0 #08143f #ffffff', 'Cloth'],
+    ['Granite', 'stone', '#7d7f82 #a4a6a8 #3a3b3d #dedfe0', 'Stone'],
+    ['Sandstone', 'stone', '#c9a66b #e2c692 #7d5f31 #fff0cf', 'Stone'],
+    ['Gold Glitter', 'glitter', '#d79b22 #f7cd58 #8d5a08 #ffffff', 'Gems'],
+    ['Pink Glitter', 'glitter', '#e0589a #ff9ac8 #97265e #ffffff', 'Gems'],
+    ['Rubies', 'gems', '#c3122f #f0506a #6e0417 #ffc4cd', 'Gems'],
+    ['Sapphires', 'gems', '#1c56c9 #5a93f2 #0a2566 #cfe2ff', 'Gems'],
+    ['Emeralds', 'gems', '#10894b #43c783 #054324 #c9f7de', 'Gems'],
+    ['Oil Slick', 'holo', '#7a5cff #33d6c6 #ffe27a #ff7ab8', 'Gems'],
+    ['Ice Cream', 'holo', '#ffd1e3 #d2f5e8 #fff3c9 #cfdcff', 'Gems'],
+    ['Moss Yard', 'plain', '#5d7a3a #48622e #48622e #8aa653', 'Plain'],
+    ['Brick Red', 'plain', '#b2352b #8d231e #8d231e #e0665a', 'Plain'],
+    ['Harbour', 'plain', '#2f6ea8 #214f80 #214f80 #77aee0', 'Plain'],
+    ['Buttercup', 'plain', '#f2b01e #d38c0c #d38c0c #ffe08a', 'Plain'],
+    ['Chalk', 'plain', '#e6e4da #c4c2b6 #c4c2b6 #ffffff', 'Plain'],
+    ['Soot', 'plain', '#33373a #202325 #202325 #6a7276', 'Plain'],
+    ['Orchard', 'blobs', '#7d8f4c #4c6130 #2e3b22 #b7b073', 'Camo'],
+    ['Dry Lake', 'blobs', '#d2b27c #a9814e #7a5a36 #ecd9ae', 'Camo'],
+    ['Snowmelt', 'blobs', '#e8edf0 #a9b9c4 #6c808e #ffffff', 'Camo'],
+    ['Jam Jar', 'blobs', '#d94a6a #8e1f43 #f6a5b4 #54122a', 'Camo'],
+    ['Low Signal', 'pixels', '#6f7f5a #4b5a3c #93a27a #2c3626', 'Camo'],
+    ['Night Shift', 'pixels', '#2b3550 #1b2236 #455582 #7ea0e0', 'Camo'],
+    ['Lava Bits', 'pixels', '#3a1c18 #b3351d #211010 #ffb02e', 'Camo'],
+    ['Broken Glass', 'splinter', '#cfd8d4 #6d8f8a #2f5553 #f2b84b', 'Camo'],
+    ['Papercut', 'splinter', '#f4efe2 #e4572e #29335c #f3a712', 'Camo'],
+    ['Sour Claw', 'claws', '#e9c21c #1f1d16 #7a5d00 #fff3b0', 'Bold'],
+    ['Mint Claw', 'claws', '#9fe0c4 #14493c #2f8f74 #ffffff', 'Bold'],
+    ['Road Work', 'hazard', '#ffc21a #1d1d1d #1d1d1d #ffffff', 'Bold'],
+    ['Peppermint', 'hazard', '#fbf5ef #d3233b #d3233b #ffffff', 'Bold'],
+    ['Marching Up', 'chevrons', '#24364b #f08a24 #f6d7a8 #ffffff', 'Bold'],
+    ['Lagoon Steps', 'chevrons', '#0f5e68 #20a39e #bfe9dc #ffffff', 'Bold'],
+    ['Hive Floor', 'hexes', '#c98612 #f4b92a #8a5506 #fff0a8', 'Bold'],
+    ['Blue Cells', 'hexes', '#1d2f4a #2f5d95 #152238 #54d6ff', 'Bold'],
+    ['Carp Skin', 'scales', '#e2652a #ffb27a #7c2a0c #ffffff', 'Nature'],
+    ['Sea Skin', 'scales', '#168a86 #7fe3cf #0a4146 #ffffff', 'Nature'],
+    ['Motherboard', 'circuit', '#0f4a35 #4fd18b #e8c65a #ffffff', 'Tech'],
+    ['Copper Trace', 'circuit', '#24211f #d17a3f #f3c08f #ffffff', 'Tech'],
+    ['Slow Tide', 'waves', '#0e3f66 #1c78a8 #69bfd8 #e7f7f7', 'Nature'],
+    ['Sherbet', 'waves', '#fff1d8 #ff8fa3 #ffc75f #8bd3c7', 'Nature'],
+    ['Picnic', 'tartan', '#e9e2d0 #c0392b #2c3e50 #f1c40f', 'Cloth'],
+    ['Pine Kilt', 'tartan', '#1f4d3a #0f2a3c #2f7a55 #f2c84b', 'Cloth'],
+    ['Hill Map', 'contour', '#e8dcc0 #b9c99a #8d7248 #5d4526', 'Nature'],
+    ['Deep Chart', 'contour', '#0b2545 #1b4e7a #5fa8d3 #cae9ff', 'Nature'],
+    ['Hot Crust', 'embers', '#221a18 #3a2a25 #ff5a14 #ffe06a', 'Nature'],
+    ['Toxic Crust', 'embers', '#16201a #26382c #3fdc3a #eaff8a', 'Nature'],
+    ['Cold Snap', 'frost', '#5aa9d6 #a9dcf2 #2f6f9f #ffffff', 'Gems'],
+    ['Amethyst', 'frost', '#6a3fa0 #a87be0 #351a5e #f0dcff', 'Gems'],
+    ['Folded Sky', 'facets', '#3f7fbf #8fc7ea #26507f #f4fbff', 'Bold'],
+    ['Folded Dusk', 'facets', '#b0416a #f28f6b #4a2558 #ffd59a', 'Bold'],
+    ['Kitchen Floor', 'terrazzo', '#ece7df #c8553d #588b8b #f2c57c', 'Stone'],
+    ['Parade', 'starry', '#24407a #f6c945 #ffffff #e24b4b', 'Bold'],
+    ['Woven Black', 'carbon', '#17191b #2a2e31 #4a5055 #ffffff', 'Tech'],
+    ['Woven Gold', 'carbon', '#7a5410 #b98322 #f4cf6b #ffffff', 'Tech'],
+    ['Comic Dots', 'dots', '#ffe14d #e8372c #1f6fd0 #ffffff', 'Bold'],
+    ['Old Wall', 'bricks', '#cbbfae #9c4a35 #c26a4a #ffffff', 'Stone'],
+    ['Hedge', 'leaves', '#23412a #3d7a3f #6fae4e #b6d16a', 'Nature'],
+    ['Autumn', 'leaves', '#5a2f1a #c8621b #e6a32a #9c2f1f', 'Nature'],
+    ['Winter Jumper', 'knit', '#a5282c #f7f1e3 #2d5f4a #e8c15a', 'Cloth'],
+    ['Loud Storm', 'bolts', '#3b2a78 #ffd21f #8f6bff #ffffff', 'Bold'],
+    ['Art Class', 'splats', '#f5f3ee #ff4f79 #29b6d8 #ffc928', 'Bold'],
+    ['White Quarry', 'marble', '#eceae6 #d3cfc8 #8f8a85 #c9a45a', 'Stone'],
+    ['Black Quarry', 'marble', '#17171b #2b2b33 #58586a #e0b65a', 'Stone'],
+    ['Shipwreck', 'rust', '#4e7f86 #3a6168 #8a4320 #c9793a', 'Metal'],
+    ['Arcade', 'neon', '#140f2e #ff3fb4 #29e6ff #ffffff', 'Tech'],
+    ['Dockside', 'plates', '#7e8a90 #a3aeb3 #444c50 #e4e9eb', 'Metal'],
+    ['Gold Plate', 'plates', '#d79a1c #f6cf5c #7c5207 #fff3c2', 'Metal'],
+    ['Campfire', 'flames', '#1d1b26 #d4321c #f58a1f #ffe066', 'Nature'],
+  ].map(([name, pat, c, group]) => ({ id: name.toLowerCase().replace(/ /g, '-'), name, pat, c: c.split(' '), group }));
+  const TX = Object.fromEntries(TEX2.map((t) => [t.id, t]));
+  function drawPattern(pat, col, S, seed) {
+    const c = mk(S),
+      x = c.getContext('2d');
+    x.scale(S / TT, S / TT);
+    x.fillStyle = col[0];
+    x.fillRect(0, 0, TT, TT);
+    PATTERN[pat](x, col, rngOf(seed), Math.min(S, 512));
+    return c;
+  }
+  /* ---------- Gold Box editor: parts of the box ---------- */
+  const E = (id) => document.getElementById(id),
+    copy = (o) => JSON.parse(JSON.stringify(o));
+  const SIDE = ['Front', 'Back', 'Left', 'Right', 'Top', 'Bottom'],
+    AXIS = { '1-': 0, '1+': 1, '0-': 2, '0+': 3, '2+': 4, '2-': 5 }; // by game axis and direction
+  let SPOT = [FACES[1][2], FACES[1][0], FACES[1][1], FACES[1][3], FACES[1][4], FACES[1][5]],
+    LOOKAT = [
+      [0, 0.12],
+      [Math.PI, 0.12],
+      [Math.PI / 2, 0.12],
+      [-Math.PI / 2, 0.12],
+      [0, 1.45],
+      [0, -1.45],
+    ];
+  const HALF = 26.86,
+    PANEL = 25.3,
+    KP = 8; // half a side, half a panel, pixels per texture unit
+  let PARTS = []; // one per model face: { id, kind, i, name, sides, uv, v }
+  MODELS.beveled.forEach((f) => {
+    const m = [0, 1, 2].map((k) => f.reduce((a, v) => a + v[k], 0) / f.length),
+      big = Math.max(...m.map(Math.abs)),
+      s = [0, 1, 2]
+        .filter((k) => Math.abs(m[k]) > big * 0.5)
+        .map((k) => AXIS[k + (m[k] > 0 ? '+' : '-')])
+        .sort((a, b) => (a > 3 ? -1 : a) - (b > 3 ? -1 : b)),
+      kind = 'sec'[s.length - 1],
+      n = s.map((q, i) => (i ? SIDE[q].toLowerCase() : SIDE[q]));
+    PARTS.push({
+      kind,
+      sides: s,
+      i: kind === 's' ? s[0] : PARTS.filter((p) => p.kind === kind).length,
+      name: kind === 's' ? n[0] + ' side' : n.join(' ') + (kind === 'e' ? ' edge' : ' corner'),
+      uv: f.map((v) => [v[3] * 256, v[4] * 256]),
+      v: f.map((v) => [v[0] / 75, v[2] / 75, -v[1] / 75]),
+    });
+  });
+  PARTS.forEach((p) => {
+    p.id = p.kind + p.i;
+  });
+  let PART = Object.fromEntries(PARTS.map((p) => [p.id, p])),
+    IDS = (k) =>
+      PARTS.filter((p) => p.kind === k)
+        .sort((a, b) => a.i - b.i)
+        .map((p) => p.id);
+
+  /* ---------- Gold Box editor: the design ---------- */
+  const surf = (t = 'keep') => ({
+    t,
+    c: TX[t] ? [...TX[t].c] : ['#d99a1c', '#7a4c06', '#f7cf55', '#fffbe0'],
+    sc: 100,
+    rot: 0,
+    ox: 0,
+    oy: 0,
+    img: null,
+  });
+  const fin = () => ({ adj: { h: 0, s: 100, b: 0, c: 100 }, fx: { wear: 0, dirt: 0, shine: 0, dark: 0, grain: 0 } });
+  const mkSide = () => ({ p: surf(), b: surf(), sh: 'soft', sz: 100, bw: 0, bc: '#f7cf55', bs: 'solid', deep: 35, ...fin(), L: [] });
+  const mkEdge = () => ({ p: surf(), round: 60, n: 0, nc: '#fff0b0', ns: 100, ln: 0, lc: '#ffffff', ...fin() }),
+    mkCorner = () => ({ p: surf(), round: 60, gem: 'none', gc: '#3fb4ff', gs: 100, ...fin() });
+  const goldFresh = () => ({
+      s: Array.from({ length: 6 }, mkSide),
+      e: Array.from({ length: 12 }, mkEdge),
+      c: Array.from({ length: 8 }, mkCorner),
+    }),
+    BLANK = JSON.stringify(goldFresh()),
+    BLANK0 = JSON.parse(BLANK),
+    freshBox = () => M.fresh();
+  let B0 = goldFresh(),
+    gOpen = false,
+    sel3 = ['s0'],
+    gTab = 'surface',
+    layer = null,
+    tool = 'move',
+    live = false,
+    target = 'p',
+    group = 'Metal',
+    lastSide = 's0';
+  const PIX = {};
+  let gU = [],
+    gR = [],
+    gWas = BLANK;
+  const edited = () => within('gold', () => JSON.stringify(B0) !== BLANK);
+  const get = (id) => B0[id[0]][+id.slice(1)],
+    one = () => get(sel3[0]),
+    kind = () => sel3[0][0];
+  /* "Apply to all": while it is on, a change to one edge or corner goes to all 12 edges and all 8 corners */
+  let applyAll = false,
+    allMark = null;
+  const spreading = () => applyAll && (kind() !== 's' || M !== GOLD),
+    aims = () =>
+      M !== GOLD
+        ? spreading()
+          ? [...new Set([...sel3, ...IDS('s')])]
+          : sel3
+        : spreading()
+          ? [...new Set([...sel3, ...IDS('e'), ...IDS('c')])]
+          : sel3,
+    chosen = () => aims().map(get); // the clicked part always comes first
+  const level = () => {
+    if (spreading()) for (const o of chosen().slice(1)) o.p = copy(one().p);
+  }; // same surface everywhere, so a new colour shows on every part
+  const matchAll = () => {
+    const s = one(),
+      k = kind();
+    for (const i of aims().slice(1)) {
+      const o = get(i);
+      for (const q of M !== GOLD ? ['p', 'adj', 'fx'] : i[0] === k ? Object.keys(s) : ['p', 'round', 'adj', 'fx']) o[q] = copy(s[q]);
+    }
+  }; // studs stay on edges, gems on corners
+  const gMsg = (t = '', bad) => {
+    E('gMsg').textContent = t;
+    E('gMsg').className = bad ? 'bad' : '';
+  };
+  const step2 = () => {
+    const n = JSON.stringify(B0);
+    if (n === gWas) return;
+    gU.push(gWas);
+    if (gU.length > 100) gU.shift();
+    gR.length = 0;
+    gWas = n;
+    if (M.tank) garage.paint = B0.paint;
+    bar();
+    studio.keep();
+  };
+  const bar = () => {
+    E('gUndo').disabled = !gU.length;
+    E('gRedo').disabled = !gR.length;
+  };
+  const back = (a, b) => {
+    if (!a.length) return;
+    b.push(gWas);
+    if (a === gU && gWas === allMark) applyAll = false;
+    gWas = a.pop();
+    B0 = JSON.parse(gWas);
+    if (M.tank) garage.paint = B0.paint;
+    if (!pickedLayer()) layer = null;
+    gUI();
+    paint3();
+    studio.keep();
+  };
+  const lays = () => (M.flat ? B0.s[0] : one()),
+    hosts = () => (M.flat ? [B0.s[0]] : chosen()); // a flat picture has one set of layers
+  const pickedLayer = () => (kind() === 's' ? lays().L.find((l) => l.id === layer) : null);
+  const sameLayers = () => (M === GOLD ? sel3.map(get) : hosts()).map((s) => s.L?.find((l) => l.id === layer)).filter(Boolean); // the same layer on every chosen side
+  async function keepPic(src) {
+    const i = await load(src),
+      k = Math.min(1, 1024 / Math.max(i.width, i.height)),
+      c = mk(Math.max(1, (i.width * k) | 0), Math.max(1, (i.height * k) | 0));
+    c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+    const id = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    PIX[id] = c;
+    return id;
+  }
+
+  /* ---------- Gold Box editor: drawing the parts ---------- */
+  const tiles = new Map();
+  const tileOf = (t, c) => {
+    if (TX[t].img != null) return (TX[t].pic ??= mk(8));
+    const k = t + c;
+    if (!tiles.has(k)) {
+      if (tiles.size > 70) tiles.delete(tiles.keys().next().value);
+      tiles.set(k, drawPattern(TX[t].pat, c, live ? 256 : 512, t));
+      if (live) {
+        const v = tiles.get(k);
+        tiles.delete(k);
+        return v;
+      }
+    }
+    return tiles.get(k);
+  };
+  let under = {},
+    underKey = null; // what the box looked like before this editor: the game box, a history look or your event paint
+  const noPics = (k, v) =>
+      (v && typeof v === 'object' && (v instanceof HTMLElement || ArrayBuffer.isView(v))) || k === 'gen' || k === 'dirty' || k === 'small'
+        ? undefined
+        : v,
+    canvasNo = new WeakMap(),
+    noOf = (c) => {
+      if (!c) return 0;
+      if (!canvasNo.has(c)) canvasNo.set(c, ++canvasLast);
+      return canvasNo.get(c);
+    };
+  let canvasLast = 0;
+  const stampOf = (d) =>
+    (d ? JSON.stringify(d, noPics) + noOf(d.img) : '') +
+    (() => {
+      const r = 'b/' + (d ? d.skin : STD.gold) + '/0';
+      return ROOMS.has(r) && changed(r) ? JSON.stringify(ROOMS.get(r).B0) : '';
+    })();
+  function under2(clean) {
+    if (M.tank || M.whole) return underTank();
+    if (M.flat) return M.pic;
+    const d = designOf('gold'),
+      now = stampOf(d);
+    if (underKey !== now || !under.a) {
+      underKey = now;
+      under = {};
+    }
+    return (under[clean ? 'b' : 'a'] ??= (() => {
+      if (!clean) return composeBase('gold', 2048);
+      if (!d) {
+        const c = mk(2048),
+          x = c.getContext('2d');
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(BASE.gold.clean, 0, 0, 2048, 2048);
+        return c;
+      }
+      const o = { ...d, icons: false, num: '', mask: false, logo: false };
+      const w = designs.gold;
+      designs.gold = o;
+      const had = w !== undefined;
+      try {
+        return composeBase('gold', 2048);
+      } finally {
+        if (had) designs.gold = w;
+        else delete designs.gold;
+      }
+    })());
+  }
+  // fills w x h units round the middle with a surface. place() moves the texture so that (0,0) is the middle of the part
+  function lay(x, s, w, h, place) {
+    if (s.t === 'keep' || s.t === 'clean') {
+      x.save();
+      place(x);
+      x.drawImage(under2(s.t === 'clean'), 0, 0, 256, 256);
+      x.restore();
+      return;
+    }
+    x.save();
+    const R0 = Math.hypot(w, h) / 2;
+    if (s.t === 'plain') {
+      x.fillStyle = s.c[0];
+      x.fillRect(-w, -h, 2 * w, 2 * h);
+    } else if (s.t === 'grad') {
+      const a = (s.rot * Math.PI) / 180 + Math.PI / 2,
+        r = (((Math.abs(Math.cos(a)) * w + Math.abs(Math.sin(a)) * h) / 2) * s.sc) / 100,
+        X = (s.ox / 100) * w,
+        Y = (s.oy / 100) * h,
+        g = x.createLinearGradient(X - Math.cos(a) * r, Y - Math.sin(a) * r, X + Math.cos(a) * r, Y + Math.sin(a) * r);
+      g.addColorStop(0, s.c[0]);
+      g.addColorStop(1, s.c[1]);
+      x.fillStyle = g;
+      x.fillRect(-w, -h, 2 * w, 2 * h);
+    } else if (s.t === 'round') {
+      const g = x.createRadialGradient(
+        (s.ox / 100) * w,
+        (s.oy / 100) * h,
+        0,
+        (s.ox / 100) * w,
+        (s.oy / 100) * h,
+        Math.max(0.1, (R0 * s.sc) / 100),
+      );
+      g.addColorStop(0, s.c[0]);
+      g.addColorStop(1, s.c[1]);
+      x.fillStyle = g;
+      x.fillRect(-w, -h, 2 * w, 2 * h);
+    } else {
+      const im = s.t === 'img' ? PIX[s.img] : tileOf(s.t, s.c);
+      if (im) {
+        const far = M !== GOLD && s.t !== 'img',
+          t = TX[s.t];
+        if (far) place(x);
+        const u = ((!far ? 54 : t.img != null && (M.tank || M.whole) ? (Math.min(t.px, t.py) * 256) / M.px : 110) * s.sc) / 100;
+        x.translate((s.ox / 100) * 54, (s.oy / 100) * 54);
+        x.rotate((s.rot * Math.PI) / 180);
+        const p = x.createPattern(im, 'repeat'),
+          q = u / Math.min(im.width, im.height);
+        p.setTransform(new DOMMatrix().translate((-im.width * q) / 2, (-im.height * q) / 2).scale(q));
+        x.fillStyle = p;
+        x.imageSmoothingQuality = 'high';
+        x.fillRect(-420, -420, 840, 840);
+      }
+    }
+    x.restore();
+  }
+  const PSHAPE = {
+    soft: 'Soft',
+    square: 'Square',
+    circle: 'Circle',
+    cut: 'Cut corners',
+    diamond: 'Diamond',
+    hexagon: 'Hexagon',
+    shield: 'Badge',
+    scoop: 'Ticket',
+  };
+  function panelPath(s) {
+    const r = (PANEL * s.sz) / 100,
+      p = new Path2D(),
+      P = (a) => {
+        a.forEach((q) => p.lineTo(q[0] * r, q[1] * r));
+        p.closePath();
+      };
+    if (s.sh === 'soft') p.roundRect(-r, -r, 2 * r, 2 * r, r * 0.356);
+    if (s.sh === 'square') p.rect(-r, -r, 2 * r, 2 * r);
+    if (s.sh === 'circle') p.arc(0, 0, r, 0, 7);
+    if (s.sh === 'cut')
+      P([
+        [-0.65, -1],
+        [0.65, -1],
+        [1, -0.65],
+        [1, 0.65],
+        [0.65, 1],
+        [-0.65, 1],
+        [-1, 0.65],
+        [-1, -0.65],
+      ]);
+    if (s.sh === 'diamond')
+      P([
+        [0, -1],
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+      ]);
+    if (s.sh === 'hexagon')
+      P([
+        [-0.5, -0.87],
+        [0.5, -0.87],
+        [1, 0],
+        [0.5, 0.87],
+        [-0.5, 0.87],
+        [-1, 0],
+      ]);
+    if (s.sh === 'shield') {
+      p.moveTo(-r, -r);
+      p.lineTo(r, -r);
+      p.lineTo(r, r * 0.2);
+      p.quadraticCurveTo(r * 0.85, r * 0.75, 0, r);
+      p.quadraticCurveTo(-r * 0.85, r * 0.75, -r, r * 0.2);
+      p.closePath();
+    }
+    if (s.sh === 'scoop') {
+      const q = r * 0.32;
+      p.moveTo(-r + q, -r);
+      p.lineTo(r - q, -r);
+      p.arc(r, -r, q, Math.PI, Math.PI / 2, true);
+      p.lineTo(r, r - q);
+      p.arc(r, r, q, -Math.PI / 2, Math.PI, true);
+      p.lineTo(-r + q, r);
+      p.arc(-r, r, q, 0, -Math.PI / 2, true);
+      p.lineTo(-r, -r + q);
+      p.arc(-r, -r, q, Math.PI / 2, 0, true);
+      p.closePath();
+    }
+    return p;
+  }
+  function border(x, p, w, col, style) {
+    if (!w) return;
+    x.save();
+    x.lineJoin = 'round';
+    x.strokeStyle = col;
+    const st = (lw, c, dash) => {
+      x.lineWidth = lw;
+      x.strokeStyle = c;
+      x.setLineDash(dash ?? []);
+      x.stroke(p);
+    };
+    if (style === 'solid') st(w, col);
+    if (style === 'metal') {
+      st(w, dark(col, 0.5));
+      st(w * 0.78, col);
+      st(w * 0.3, light(col, 0.65));
+    }
+    if (style === 'double') {
+      st(w, col);
+      st(w * 0.4, dark(col, 0.7));
+    }
+    if (style === 'dashed') {
+      x.lineCap = 'butt';
+      st(w, col, [w * 1.8, w * 1.3]);
+    }
+    if (style === 'rope') {
+      st(w, dark(col, 0.45));
+      x.lineCap = 'round';
+      st(w * 0.72, col, [w * 0.35, w * 0.95]);
+    }
+    if (style === 'studs') {
+      x.lineCap = 'round';
+      st(w * 0.35, dark(col, 0.4));
+      st(w, dark(col, 0.5), [0.01, w * 1.7]);
+      st(w * 0.7, light(col, 0.35), [0.01, w * 1.7]);
+    }
+    if (style === 'neon') {
+      x.shadowColor = col;
+      x.shadowBlur = w * 14;
+      st(w * 0.45, col);
+      st(w * 0.45, col);
+      x.shadowBlur = 0;
+      st(w * 0.16, '#ffffff');
+    }
+    x.restore();
+  }
+  const BSTYLE = { solid: 'Plain line', metal: 'Metal', double: 'Double', dashed: 'Dashes', rope: 'Rope', studs: 'Studs', neon: 'Neon' };
+  const fxPic = {};
+  const fxMap = (n) =>
+    (fxPic[n] ??= (() => {
+      const S = 256,
+        R = rngOf(n),
+        f = cloud(R, n === 'grain' ? 64 : 4, n === 'grain' ? 2 : 6),
+        g = cloud(R, 9, 4),
+        c = mk(S),
+        x = c.getContext('2d'),
+        d = x.createImageData(S, S);
+      for (let i = 0; i < S * S; i++) {
+        const u = (i % S) / S,
+          v = ((i / S) | 0) / S,
+          a = f(u, v),
+          b = g(u, v),
+          q =
+            n === 'dirt'
+              ? [52, 36, 20, clamp((a - 0.38) * 850, 0, 230)]
+              : n === 'grain'
+                ? a > 0.5
+                  ? [255, 255, 255, (a - 0.5) * 420]
+                  : [0, 0, 0, (0.5 - a) * 420]
+                : [196, 190, 176, a * 0.6 + b * 0.4 > 0.58 ? 235 : 0];
+        d.data.set(q, i * 4);
+      }
+      x.putImageData(d, 0, 0);
+      if (n === 'wear') {
+        x.lineCap = 'round';
+        for (let i = 0; i < 90; i++) {
+          const X = R() * S,
+            Y = R() * S,
+            l = 6 + R() * 34,
+            t = R() * 1.2 - 0.6;
+          x.strokeStyle = R() > 0.5 ? '#d9d3c2cc' : '#241a10aa';
+          x.lineWidth = 0.4 + R();
+          x.beginPath();
+          x.moveTo(X, Y);
+          x.lineTo(X + Math.cos(t) * l, Y + Math.sin(t) * l);
+          x.stroke();
+        }
+      }
+      return c;
+    })());
+  function finish(c, part) {
+    // effects and colour adjustments for one whole part
+    const f = part.fx,
+      a = part.adj,
+      S = c.width,
+      H = c.height;
+    let x = c.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    const M = Math.max(S, H);
+    for (const [n, k] of [
+      ['dirt', f.dirt],
+      ['wear', f.wear],
+      ['grain', f.grain],
+    ])
+      if (k) {
+        x.globalAlpha = k / 100;
+        x.globalCompositeOperation = n === 'dirt' ? 'multiply' : 'source-over';
+        x.drawImage(fxMap(n), 0, 0, M, M);
+      }
+    x.globalCompositeOperation = 'source-over';
+    x.globalAlpha = 1;
+    if (f.shine) {
+      const g = x.createLinearGradient(0, 0, S, H);
+      [
+        [0, 0.75],
+        [0.28, 0.2],
+        [0.3, 0],
+        [0.46, 0],
+        [0.48, 0.5],
+        [0.56, 0.5],
+        [0.58, 0],
+        [1, 0],
+      ].forEach(([o, v]) => g.addColorStop(o, `rgba(255,255,255,${(v * f.shine) / 100})`));
+      x.fillStyle = g;
+      x.fillRect(0, 0, S, H);
+    }
+    if (f.dark) {
+      const g = x.createRadialGradient(S / 2, H / 2, M * 0.18, S / 2, H / 2, M * 0.62);
+      g.addColorStop(0, '#0000');
+      g.addColorStop(1, `rgba(0,0,0,${f.dark / 100})`);
+      x.fillStyle = g;
+      x.fillRect(0, 0, S, H);
+    }
+    if (a.h || a.s !== 100 || a.b || a.c !== 100) {
+      const o = mk(S, H),
+        y = o.getContext('2d');
+      y.filter = `hue-rotate(${a.h}deg) saturate(${a.s}%) brightness(${100 + a.b}%) contrast(${a.c}%)`;
+      y.drawImage(c, 0, 0);
+      return o;
+    }
+    return c;
+  }
+  /* shapes in a square from -1 to 1 */
+  const ngon = (n, t = 0, q = 1) => {
+      const p = new Path2D();
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 2 * Math.PI - Math.PI / 2 + t,
+          r = i % 2 ? q : 1;
+        p.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      p.closePath();
+      return p;
+    },
+    sq = (d) => new Path2D(d);
+  const SHAPES = {
+    square: ['Square', () => sq('M-1 -1H1V1H-1Z')],
+    rounded: [
+      'Rounded',
+      () => {
+        const p = new Path2D();
+        p.roundRect(-1, -1, 2, 2, 0.4);
+        return p;
+      },
+    ],
+    circle: [
+      'Circle',
+      () => {
+        const p = new Path2D();
+        p.arc(0, 0, 1, 0, 7);
+        return p;
+      },
+    ],
+    ring: [
+      'Ring',
+      () => {
+        const p = new Path2D();
+        p.arc(0, 0, 1, 0, 7);
+        p.closePath();
+        p.moveTo(0.68, 0);
+        p.arc(0, 0, 0.68, 0, 7);
+        return p;
+      },
+    ],
+    half: ['Half circle', () => sq('M-1 .5A1 1 0 0 1 1 .5Z')],
+    triangle: ['Triangle', () => sq('M0 -1L1 1H-1Z')],
+    corner: ['Corner', () => sq('M-1 -1H1L-1 1Z')],
+    diamond: ['Diamond', () => sq('M0 -1L1 0L0 1L-1 0Z')],
+    penta: ['Pentagon', () => ngon(5)],
+    hexa: ['Hexagon', () => ngon(6)],
+    octa: ['Octagon', () => ngon(8, Math.PI / 8)],
+    star5: ['Star', () => ngon(10, 0, 0.42)],
+    star4: ['Sparkle', () => sq('M0 -1Q.12 -.12 1 0Q.12 .12 0 1Q-.12 .12 -1 0Q-.12 -.12 0 -1Z')],
+    burst: ['Burst', () => ngon(32, 0, 0.76)],
+    heart: ['Heart', () => sq('M0 .95C-1.35 .05 -1.1 -.9 -.5 -.9C-.2 -.9 0 -.65 0 -.45C0 -.65 .2 -.9 .5 -.9C1.1 -.9 1.35 .05 0 .95Z')],
+    bolt: ['Lightning', () => sq('M.2 -1L-.7 .15H-.08L-.3 1L.7 -.25H.08L.5 -1Z')],
+    arrow: ['Arrow', () => sq('M0 -1L.95 0H.4V1H-.4V0H-.95Z')],
+    chevron: ['Chevron', () => sq('M0 -.75L1 .2V.8L0 -.12L-1 .8V.2Z')],
+    plus: ['Plus', () => sq('M-.33 -1H.33V-.33H1V.33H.33V1H-.33V.33H-1V-.33H-.33Z')],
+    cross: ['Cross', () => sq('M-1 -.62L-.62 -1L0 -.38L.62 -1L1 -.62L.38 0L1 .62L.62 1L0 .38L-.62 1L-1 .62L-.38 0Z')],
+    drop: ['Drop', () => sq('M0 -1C.35 -.45 .75 -.05 .75 .32A.75 .68 0 0 1 -.75 .32C-.75 -.05 -.35 -.45 0 -1Z')],
+    leaf: ['Leaf', () => sq('M-.9 .9C-1 -.4 -.2 -1 .95 -.95C1 .3 .3 1 -.9 .9Z')],
+    crown: ['Crown', () => sq('M-1 -.6L-.5 -.02L0 -.85L.5 -.02L1 -.6L.8 .8H-.8Z')],
+    flag: ['Banner', () => sq('M-1 -.4H1L.72 0L1 .4H-1L-.72 0Z')],
+    shieldy: ['Shield', () => sq('M0 -1C.3 -.8 .65 -.72 .9 -.72C.95 .1 .7 .7 0 1C-.7 .7 -.95 .1 -.9 -.72C-.65 -.72 -.3 -.8 0 -1Z')],
+    frame: ['Frame', () => sq('M-1 -1H1V1H-1ZM-.8 -.8V.8H.8V-.8Z')],
+    gemmy: ['Gem', () => sq('M-.6 -.75H.6L1 -.2L0 .9L-1 -.2Z')],
+    cloudy: ['Cloud', () => sq('M-.6 .55A.42 .42 0 0 1 -.62 -.28A.5 .5 0 0 1 .25 -.42A.48 .48 0 0 1 .72 .55Z')],
+  };
+  let prize = null;
+  const prizePic = () =>
+    (prize ??= (() => {
+      // cut out of the game file, without the loose specks around it
+      const W = 208,
+        H = 256,
+        c = mk(W, H),
+        x = c.getContext('2d', { willReadFrequently: true });
+      x.drawImage(BASE.gold.i, 45, 0, W, H, 0, 0, W, H);
+      const im = x.getImageData(0, 0, W, H),
+        a = im.data,
+        seen = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) {
+        if (seen[i] || a[i * 4 + 3] < 12) continue;
+        const l = [i];
+        seen[i] = 1;
+        for (let n = 0; n < l.length; n++) {
+          const p = l[n],
+            X = p % W;
+          for (const q of [X && p - 1, X < W - 1 && p + 1, p - W, p + W])
+            if (q > 0 && q < W * H && !seen[q] && a[q * 4 + 3] >= 12) {
+              seen[q] = 1;
+              l.push(q);
+            }
+        }
+        if (l.length < 250) for (const p of l) a[p * 4 + 3] = 0;
+      }
+      x.putImageData(im, 0, 0);
+      return c;
+    })());
+  ICON.prize = (x) => {
+    if (BASE.gold?.i) {
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(prizePic(), 0, 0, 208, 256, -26 / 20, -37.5 / 20, 52 / 20, 64 / 20);
+    }
+  }; // the game's own diamond with 1000
+  const PICS = Object.keys(ICON).filter((k) => k !== 'tank'),
+    iconName = (k) => (k === 'prize' ? 'Diamond and 1000' : k[0].toUpperCase() + k.slice(1)),
+    FNT = [
+      ['Rounded', '900 100px ' + FONT],
+      ['Bold', '900 100px "Arial Black",Arial,sans-serif'],
+      ['Narrow', '700 100px Bahnschrift,"Roboto Condensed","Arial Narrow",sans-serif'],
+      ['Serif', '700 100px Georgia,serif'],
+      ['Typewriter', '700 100px "Courier New",monospace'],
+      ['Hand', '700 100px "Segoe Print","Comic Sans MS",cursive'],
+    ];
+  const meter = mk(4).getContext('2d');
+  const textSize = (l) => {
+    meter.font = FNT[l.font][1];
+    const w = [...l.text].reduce((a, c) => a + meter.measureText(c).width + l.gap, -l.gap);
+    return [Math.max(20, w), 100];
+  };
+  const fitText = (q) => {
+    const [w, H] = textSize(q);
+    q.h = Math.max(q.h, q.fh || 0);
+    q.w = (q.h * w) / H;
+    if (q.w > 46 && q.fh) {
+      q.h *= 46 / q.w;
+      q.w = 46;
+    }
+  }; // long words shrink until they fit, unless you set the size yourself
+  const newLayer = (k, o = {}) => ({
+    id: 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+    k,
+    name: '',
+    x: 0,
+    y: 0,
+    w: 24,
+    h: 24,
+    rot: 0,
+    fx: false,
+    fy: false,
+    fill: 'one',
+    c: '#e5243b',
+    c2: '#ffd045',
+    tx: surf('polished-gold'),
+    line: 0,
+    lc: '#1b2420',
+    op: 100,
+    sh: 0,
+    gl: 0,
+    gc: '#ffd045',
+    up: 0,
+    mode: 'source-over',
+    over: false,
+    hide: false,
+    lock: false,
+    ...o,
+  });
+  function inkOf(x, l) {
+    if (l.fill === 'two') {
+      const g = x.createLinearGradient(0, -l.h / 2, 0, l.h / 2);
+      g.addColorStop(0, l.c);
+      g.addColorStop(1, l.c2);
+      return g;
+    }
+    if (l.fill === 'tex' && TX[l.tx.t]) {
+      const im = tileOf(l.tx.t, l.tx.c),
+        p = x.createPattern(im, 'repeat'),
+        q = (54 * l.tx.sc) / 100 / im.width;
+      p.setTransform(new DOMMatrix().rotate(l.tx.rot).scale(q));
+      return p;
+    }
+    return l.c;
+  }
+  function drawLayer(l, S) {
+    // one layer on its own see-through canvas
+    const c = mk(S),
+      x = c.getContext('2d'),
+      k = S / 64;
+    x.scale(k, k);
+    x.translate(32, 32);
+    x.imageSmoothingQuality = 'high';
+    x.lineJoin = 'round';
+    if (l.k === 'draw') {
+      x.lineCap = 'round';
+      x.translate(l.x, l.y);
+      x.rotate((l.rot * Math.PI) / 180);
+      x.scale(((l.fx ? -1 : 1) * l.w) / 54, ((l.fy ? -1 : 1) * l.h) / 54);
+      for (const s of l.st) {
+        x.globalCompositeOperation = s.er ? 'destination-out' : 'source-over';
+        x.strokeStyle = s.er ? '#000' : s.t ? inkOf(x, { fill: 'tex', tx: { ...surf(s.t), c: s.tc } }) : s.c;
+        x.lineWidth = s.w;
+        for (const m of s.m === 4
+          ? [
+              [1, 1],
+              [-1, 1],
+              [1, -1],
+              [-1, -1],
+            ]
+          : s.m === 2
+            ? [
+                [1, 1],
+                [-1, 1],
+              ]
+            : [[1, 1]]) {
+          x.beginPath();
+          const p = s.p;
+          x.moveTo(p[0] * m[0], p[1] * m[1]);
+          if (p.length === 2) x.lineTo(p[0] * m[0] + 0.01, p[1] * m[1]);
+          for (let i = 2; i < p.length; i += 2) {
+            const n = i + 2 < p.length;
+            x.quadraticCurveTo(
+              p[i] * m[0],
+              p[i + 1] * m[1],
+              (n ? (p[i] + p[i + 2]) / 2 : p[i]) * m[0],
+              (n ? (p[i + 1] + p[i + 3]) / 2 : p[i + 1]) * m[1],
+            );
+          }
+          x.stroke();
+        }
+      }
+      return c;
+    }
+    x.translate(l.x, l.y);
+    x.rotate((l.rot * Math.PI) / 180);
+    x.scale(l.fx ? -1 : 1, l.fy ? -1 : 1);
+    if (l.k === 'shape') {
+      const p = new Path2D();
+      p.addPath(SHAPES[l.sh2][1](), new DOMMatrix().scale(l.w / 2, l.h / 2));
+      if (l.line) {
+        x.lineWidth = l.line * 2;
+        x.strokeStyle = l.lc;
+        x.stroke(p);
+      }
+      if (l.fill !== 'none') {
+        x.fillStyle = inkOf(x, l);
+        x.fill(p, 'evenodd');
+      } else if (l.line) {
+        x.globalCompositeOperation = 'destination-out';
+        x.fill(p, 'evenodd');
+      }
+    }
+    if (l.k === 'icon') {
+      x.save();
+      x.scale(l.w / 2.1, l.h / 2.1);
+      ICON[l.ic](x, l.c);
+      x.restore();
+    }
+    if (l.k === 'pic' && PIX[l.img]) {
+      const p = new Path2D();
+      if (l.cutout && SHAPES[l.cutout]) {
+        p.addPath(SHAPES[l.cutout][1](), new DOMMatrix().scale(l.w / 2, l.h / 2));
+        if (l.line) {
+          x.lineWidth = l.line * 2;
+          x.strokeStyle = l.lc;
+          x.stroke(p);
+        }
+        x.clip(p, 'evenodd');
+      }
+      x.drawImage(PIX[l.img], -l.w / 2, -l.h / 2, l.w, l.h);
+    }
+    if (l.k === 'text') {
+      const [tw, th] = textSize(l),
+        f = FNT[l.font][1];
+      x.fillStyle = inkOf(x, l);
+      const col = x.fillStyle;
+      x.scale(l.w / tw, l.h / th);
+      const q = l.h / th;
+      x.font = f;
+      x.textBaseline = 'middle';
+      x.textAlign = 'center';
+      x.lineWidth = (l.line * 2) / q;
+      x.strokeStyle = l.lc;
+      if (l.fill === 'two') {
+        const g = x.createLinearGradient(0, -40, 0, 40);
+        g.addColorStop(0, l.c);
+        g.addColorStop(1, l.c2);
+        x.fillStyle = g;
+      } else if (l.fill === 'tex') {
+        const im = tileOf(l.tx.t, l.tx.c),
+          p = x.createPattern(im, 'repeat');
+        p.setTransform(new DOMMatrix().scale((54 * l.tx.sc) / 100 / im.width / q));
+        x.fillStyle = p;
+      } else x.fillStyle = col;
+      const b = (l.bend / 100) * Math.PI,
+        pass = (fn) => {
+          let a = -tw / 2;
+          for (const ch of l.text) {
+            const w = x.measureText(ch).width,
+              m = a + w / 2;
+            x.save();
+            if (Math.abs(b) > 0.02) {
+              const r = tw / b,
+                t = m / r;
+              x.translate(Math.sin(t) * r, r - Math.cos(t) * r - (r * (1 - Math.cos(b / 2))) / 2);
+              x.rotate(t);
+            } else x.translate(m, 0);
+            fn(ch);
+            x.restore();
+            a += w + l.gap;
+          }
+        };
+      if (l.line) pass((ch) => x.strokeText(ch, 0, 4));
+      pass((ch) => x.fillText(ch, 0, 4));
+    }
+    return c;
+  }
+  const flat1 = (src, col, dx, dy) => {
+    const c = mk(src.width),
+      x = c.getContext('2d');
+    x.drawImage(src, 0, 0);
+    if (dx || dy) {
+      x.globalCompositeOperation = 'destination-out';
+      x.drawImage(src, dx, dy);
+    }
+    x.globalCompositeOperation = 'source-in';
+    x.fillStyle = col;
+    x.fillRect(0, 0, c.width, c.height);
+    return c;
+  };
+  const layerPics = new Map();
+  function putLayer(x, l, S, clip) {
+    // x is in units
+    if (l.hide) return;
+    const key = JSON.stringify(l) + S;
+    let c = layerPics.get(key);
+    if (!c) {
+      c = drawLayer(l, S);
+      if (l.up) {
+        const o = mk(S),
+          y = o.getContext('2d'),
+          d = (((l.up / 100) * S) / 64) * 1.6;
+        y.drawImage(c, 0, 0);
+        y.globalCompositeOperation = 'source-atop';
+        y.globalAlpha = 0.6;
+        y.drawImage(flat1(c, '#ffffff', d, d), 0, 0);
+        y.globalAlpha = 0.55;
+        y.drawImage(flat1(c, '#000000', -d, -d), 0, 0);
+        c = o;
+      }
+      if (layerPics.size > 60) layerPics.delete(layerPics.keys().next().value);
+      layerPics.set(key, c);
+    }
+    x.save();
+    if (!l.over) x.clip(clip);
+    x.globalAlpha = 1 - (100 - l.op) / 100;
+    x.globalCompositeOperation = l.mode;
+    const k = S / 64;
+    if (l.gl) {
+      x.shadowColor = l.gc;
+      x.shadowBlur = (l.gl / 100) * 9 * k;
+      x.drawImage(c, -32, -32, 64, 64);
+      x.drawImage(c, -32, -32, 64, 64);
+    }
+    if (l.sh) {
+      x.shadowColor = '#000b';
+      x.shadowBlur = (l.sh / 100) * 4 * k;
+      x.shadowOffsetX = x.shadowOffsetY = (l.sh / 100) * 1.6 * k;
+    }
+    x.drawImage(c, -32, -32, 64, 64);
+    x.restore();
+  }
+  function drawSide(i) {
+    const s = B0.s[i],
+      S = 64 * KP;
+    let c = mk(S),
+      x = c.getContext('2d');
+    x.scale(KP, KP);
+    x.translate(32, 32);
+    x.imageSmoothingQuality = 'high';
+    const [cx, cy, , , , turn] = SPOT[i],
+      place = (y) => {
+        y.rotate(-turn);
+        y.translate(-cx, -cy);
+      },
+      clip = panelPath(s),
+      same = s.p.t === 'keep' || s.p.t === 'clean';
+    lay(x, s.b, 64, 64, place);
+    x.save();
+    x.clip(clip);
+    lay(x, s.p, 2 * PANEL, 2 * PANEL, place);
+    x.restore();
+    for (const l of s.L) if (l.mode !== 'none') putLayer(x, l, S, clip);
+    if (!same && s.deep) {
+      x.save();
+      x.clip(clip);
+      x.strokeStyle = '#000';
+      for (const [w, a] of [
+        [7, 0.14],
+        [4, 0.2],
+        [1.6, 0.5],
+      ]) {
+        x.globalAlpha = (a * s.deep) / 60;
+        x.lineWidth = w;
+        x.stroke(clip);
+      }
+      x.restore();
+    }
+    border(x, clip, s.bw, s.bc, s.bs);
+    return finish(c, s);
+  }
+  const boxOf = (p) => {
+    const X = p.uv.map((q) => q[0]),
+      Y = p.uv.map((q) => q[1]);
+    return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)];
+  };
+  function drawEdge(p, s) {
+    // local: long way is x (54 units), across is y (10 units)
+    const [x0, y0, x1, y1] = boxOf(p),
+      up = y1 - y0 > x1 - x0,
+      W = 58,
+      H = 14,
+      c = mk(W * KP, H * KP),
+      x = c.getContext('2d');
+    x.scale(KP, KP);
+    x.translate(W / 2, H / 2);
+    x.imageSmoothingQuality = 'high';
+    const place = (y) => {
+      if (up) y.rotate(-Math.PI / 2);
+      y.translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+    };
+    lay(x, s.p, W, H, place);
+    if (s.p.t !== 'keep' && s.p.t !== 'clean' && s.round) {
+      const g = x.createLinearGradient(0, -5.1, 0, 5.1),
+        a = s.round / 100;
+      for (const [o, v] of [
+        [0, -0.65],
+        [0.22, -0.05],
+        [0.42, 0.42],
+        [0.55, 0.1],
+        [0.8, -0.18],
+        [1, -0.7],
+      ])
+        g.addColorStop(o, v < 0 ? `rgba(0,0,0,${-v * a})` : `rgba(255,255,255,${v * a})`);
+      x.fillStyle = g;
+      x.fillRect(-W / 2, -H / 2, W, H);
+    }
+    if (s.ln) {
+      x.fillStyle = s.lc;
+      x.fillRect(-W / 2, -s.ln / 2, W, s.ln);
+    }
+    for (let i = 0; i < s.n; i++) stud(x, ((i + 0.5) / s.n) * 53.7 - 26.85, 0, (2.6 * s.ns) / 100, s.nc);
+    return { c: finish(c, s), up, W, H, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+  }
+  const stud = (x, X, Y, r, col) => {
+    x.fillStyle = dark(col, 0.7);
+    x.beginPath();
+    x.arc(X, Y, r * 1.15, 0, 7);
+    x.fill();
+    const g = x.createRadialGradient(X - r * 0.35, Y - r * 0.35, r * 0.1, X, Y, r);
+    g.addColorStop(0, light(col, 0.8));
+    g.addColorStop(0.5, col);
+    g.addColorStop(1, dark(col, 0.4));
+    x.fillStyle = g;
+    x.beginPath();
+    x.arc(X, Y, r, 0, 7);
+    x.fill();
+  };
+  const GEMS = { none: 'None', stud: 'Round stud', cut: 'Cut gem', star: 'Star', heart: 'Heart', screw: 'Screw' };
+  function drawCorner(p, s) {
+    const [cx, cy] = [0, 1].map((k) => p.uv.reduce((a, q) => a + q[k], 0) / 3),
+      W = 16,
+      c = mk(W * KP),
+      x = c.getContext('2d');
+    x.scale(KP, KP);
+    x.translate(W / 2, W / 2);
+    x.imageSmoothingQuality = 'high';
+    lay(x, s.p, W, W, (y) => y.translate(-cx, -cy));
+    if (s.p.t !== 'keep' && s.p.t !== 'clean' && s.round) {
+      const g = x.createRadialGradient(0, 0, 0.5, 0, 0, 7);
+      g.addColorStop(0, `rgba(255,255,255,${s.round / 220})`);
+      g.addColorStop(0.45, '#0000');
+      g.addColorStop(1, `rgba(0,0,0,${s.round / 130})`);
+      x.fillStyle = g;
+      x.fillRect(-8, -8, 16, 16);
+    }
+    const r = (2.6 * s.gs) / 100;
+    if (s.gem === 'stud') stud(x, 0, 0, r, s.gc);
+    if (s.gem === 'cut') {
+      x.save();
+      x.scale(r / 9.4, r / 9.4);
+      gemAt(x, 0, 0, s.gc);
+      x.restore();
+    }
+    if (s.gem === 'star' || s.gem === 'heart') {
+      x.save();
+      x.scale(r * 1.15, r * 1.15);
+      ICON[s.gem](x, s.gc);
+      x.restore();
+    }
+    if (s.gem === 'screw') {
+      stud(x, 0, 0, r, s.gc);
+      x.strokeStyle = dark(s.gc, 0.75);
+      x.lineWidth = r * 0.3;
+      x.beginPath();
+      x.moveTo(-r * 0.6, -r * 0.5);
+      x.lineTo(r * 0.6, r * 0.5);
+      x.stroke();
+    }
+    return { c: finish(c, s), cx, cy, W };
+  }
+  /* the whole texture, built from the parts */
+  let cache = {},
+    atlas = null;
+  const partPic = (p) => {
+    if (B0.z) zoneBase();
+    const s = get(p.id),
+      k = JSON.stringify(s) + (M !== GOLD && live ? '~' : ''),
+      h = cache[p.id];
+    if (h && h.k === k && h.u === underKey) return [h.v, false];
+    const v = M !== GOLD ? drawPart(p) : p.kind === 's' ? drawSide(p.i) : p.kind === 'e' ? drawEdge(p, s) : drawCorner(p, s);
+    cache[p.id] = { k, u: underKey, v };
+    return [v, true];
+  };
+  const untouched = { s: JSON.stringify(mkSide()), e: JSON.stringify(mkEdge()), c: JSON.stringify(mkCorner()) };
+  function buildAtlas() {
+    if (M !== GOLD) return buildOther();
+    under2(false);
+    const S = 256 * KP,
+      fresh = !atlas || atlas.u !== underKey;
+    atlas ??= { c: mk(S) };
+    atlas.u = underKey;
+    const x = atlas.c.getContext('2d');
+    let any = fresh;
+    const pics = PARTS.map((p) => {
+      const r = partPic(p);
+      any ||= r[1];
+      return r[0];
+    });
+    if (!any) return atlas.c;
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.drawImage(under2(false), 0, 0, S, S);
+    x.scale(KP, KP);
+    x.imageSmoothingQuality = 'high';
+    for (const grow of [0.7, 0])
+      PARTS.forEach((p, j) => {
+        if (JSON.stringify(get(p.id)) === untouched[p.kind]) {
+          if (grow) return;
+        }
+        const v = pics[j],
+          mx = p.uv.reduce((a, q) => a + q[0], 0) / p.uv.length,
+          my = p.uv.reduce((a, q) => a + q[1], 0) / p.uv.length;
+        x.save();
+        x.beginPath();
+        for (const [a, b] of p.uv) x.lineTo(a + Math.sign(a - mx) * grow, b + Math.sign(b - my) * grow);
+        x.closePath();
+        x.clip();
+        if (p.kind === 's') {
+          const [cx, cy, , , , t] = SPOT[p.i];
+          x.translate(cx, cy);
+          x.rotate(t);
+          x.drawImage(v, -32, -32, 64, 64);
+        } else if (p.kind === 'e') {
+          x.translate(v.cx, v.cy);
+          if (v.up) x.rotate(Math.PI / 2);
+          x.drawImage(v.c, -v.W / 2, -v.H / 2, v.W, v.H);
+        } else x.drawImage(v.c, v.cx - v.W / 2, v.cy - v.W / 2, v.W, v.W);
+        x.restore();
+      });
+    return atlas.c;
+  }
+  setLooks();
+  /* ---------- everything else from the game that opens in this same editor: drop zones, parachute, flags, tree, turrets and hulls ---------- */
+  const GF = GAMEFILES,
+    gPics = {},
+    gameImg = (i) => (gPics[i] ??= load(GF[i])),
+    raw16 = (s, T) => new T(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
+  const PAINTS = [
+      'Circuits',
+      'Garage paints',
+      'Shop',
+      'Containers',
+      'Rewards',
+      'Special',
+      'Holidays',
+      'Wars and events',
+      'Game camo',
+      'Energy',
+      'Game art',
+      'Animals',
+      'One colour',
+      'Flags',
+      'Football countries',
+      'Esports teams',
+    ],
+    DRAWN = ['Metal', 'Wood', 'Stone', 'Gems', 'Cloth', 'Nature', 'Camo', 'Tech', 'Bold', 'Plain'];
+  for (const [name, g, f, w, h, own] of GAME.paint) {
+    const t = {
+      id:
+        own ??
+        'g-' +
+          name
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[^a-z0-9 ]/g, '')
+            .replace(/ /g, '-'),
+      name,
+      group: g,
+      img: f,
+      px: w,
+      py: h,
+      c: ['#ffffff', '#ffffff', '#ffffff', '#ffffff'],
+    };
+    TEX2.push(t);
+    TX[t.id] = t;
+  }
+  const canvasOf = (i) => {
+    const c = mk(i.width, i.height);
+    c.getContext('2d').drawImage(i, 0, 0);
+    return c;
+  };
+  const ready = (ids) =>
+      Promise.all(
+        [...new Set(ids)].map(async (t) => {
+          const x = TX[t];
+          if (x?.img != null) x.pic ??= canvasOf(await gameImg(x.img));
+        }),
+      ),
+    usedIn = (json) => [...json.matchAll(/"(g-[a-z0-9-]+)"/g)].map((m) => m[1]);
+  const LEVELS = GAME.t,
+    HULLS = GAME.h;
+  const garage = { paint: 'g-green', t: 'Railgun', tv: 3, h: 'Viking', hv: 3, whole: true, i: 'Mine 1', iv: 0 },
+    tankId = (k) => `${k}/${garage[k]}/${garage[k + 'v']}`;
+  const FLAT = {
+    // name, picture, what it is
+    'z/gold': ['Gold', 'gold', 'zone'],
+    'z/crystals': ['Crystals', 'crystals', 'zone'],
+    'z/repair': ['Repair', 'repair', 'zone'],
+    'z/damage': ['Damage', 'damage', 'zone'],
+    'z/nitro': ['Nitro', 'nitro', 'zone'],
+    'z/armor': ['Armor', 'armor', 'zone'],
+    'x/para': ['Parachute outside', 'para9', 'para'],
+    'x/para_in': ['Parachute inside', 'para8', 'para'],
+    'x/red': ['Red flag', 'red', 'flag'],
+    'x/blue': ['Blue flag', 'blue', 'flag'],
+    'x/tree': ['Tree', 'tree', 'tree'],
+  };
+  const ZONES = Object.keys(FLAT).filter((k) => k[0] === 'z'),
+    EXTRAS = Object.keys(FLAT).filter((k) => k[0] === 'x');
+  const areaOf = (id) => (id === 'gold' ? 'gold' : { z: 'zones', x: 'extras', t: 'turrets', h: 'hulls', b: 'gold', i: 'items' }[id[0]]),
+    titleOf = (id) =>
+      id === 'gold'
+        ? 'Gold Box'
+        : FLAT[id]
+          ? id[0] === 'z'
+            ? FLAT[id][0] + ' drop zone'
+            : FLAT[id][0]
+          : id[0] === 'b'
+            ? LOOK[id.split('/')[1]].name
+            : id.split('/')[1];
+  const V3 = {
+    sub: (a, b) => a.map((v, i) => v - b[i]),
+    cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    unit: (a) => {
+      const l = Math.hypot(...a) || 1;
+      return a.map((v) => v / l);
+    },
+  };
+  const triOf = (v, uv) => ({ v, uv, n: V3.unit(V3.cross(V3.sub(v[1], v[0]), V3.sub(v[2], v[0]))) });
+  const meshData = (T) => {
+    const o = [];
+    for (const t of T) for (let i = 0; i < 3; i++) o.push(...t.v[i], ...t.n, t.uv[i][0] / 256, t.uv[i][1] / 256);
+    return new Float32Array(o);
+  };
+  const mkPart = (det, solid) => ({
+    p: surf(),
+    b: surf(),
+    sh: 'square',
+    sz: 125,
+    bw: 0,
+    bc: '#f7cf55',
+    bs: 'solid',
+    deep: 0,
+    det,
+    ...fin(),
+    L: [],
+  });
+  const geos = {}; // one shape is shared by several versions
+  function geoOf(h) {
+    return (geos[h] ??= (() => {
+      const g = GAME.mod[h],
+        v = raw16(g.v, Int16Array),
+        t = raw16(g.t, Int16Array),
+        f = raw16(g.f, Uint16Array),
+        P = (i) => [-v[i * 3] / 10, v[i * 3 + 2] / 10, v[i * 3 + 1] / 10],
+        U = (i) => [t[i * 2] / 32, t[i * 2 + 1] / 32];
+      let at = 0;
+      const all = {};
+      g.p.forEach((p) => {
+        all[p[0]] = (all[p[0]] || 0) + 1;
+      });
+      const parts = g.p.map(([side, no, n, box, turn, flip, metal, area], i) => {
+        const T = [];
+        for (let k = 0; k < n; k++, at += 3) T.push(triOf([f[at], f[at + 1], f[at + 2]].map(P), [f[at], f[at + 1], f[at + 2]].map(U)));
+        const N = [0, 0, 0];
+        for (const q of T) {
+          const a = Math.hypot(...V3.cross(V3.sub(q.v[1], q.v[0]), V3.sub(q.v[2], q.v[0])));
+          if (side !== 'Side' || q.n[0] > 0)
+            q.n.forEach((w, j) => {
+              N[j] += w * a;
+            });
+        }
+        const E2 = new Map();
+        for (const q of T)
+          for (let j = 0; j < 3; j++) {
+            const A = q.v[j],
+              B = q.v[(j + 1) % 3],
+              k = [A, B]
+                .map((z) => z.map((w) => Math.round(w * 2)).join())
+                .sort()
+                .join('|');
+            if (E2.has(k)) E2.set(k, null);
+            else E2.set(k, [A, B, q.v[(j + 2) % 3]]);
+          }
+        return {
+          id: 's' + i,
+          kind: 's',
+          i,
+          sides: [],
+          name: side + (all[side] > 1 ? ' ' + no : ''),
+          tri: T,
+          n: V3.unit(N),
+          rim: [...E2.values()].filter(Boolean),
+          box: box.map((q) => q * 256),
+          turn: (turn * Math.PI) / 180,
+          flip,
+          metal,
+          area,
+        };
+      });
+      const m = [0, 1, 2].map((k) => {
+        const a = parts.flatMap((p) => p.tri.flatMap((q) => q.v.map((w) => w[k])));
+        return [Math.min(...a), Math.max(...a)];
+      });
+      return {
+        h,
+        parts,
+        pts: Object.fromEntries(Object.entries(g.pts).map(([k, q]) => [k, [-q[0], q[2], q[1]]])),
+        low: m.map((q) => q[0]),
+        high: m.map((q) => q[1]),
+      };
+    })());
+  }
+  /* the pictures of one part never run over the neighbours: a mask per part, cut to the part's own piece of the texture */
+  const AT = 4; // drawing pixels per texture unit (256 units), so 1024
+  function triMask(p) {
+    const [a, b, c, d] = p.box,
+      x0 = Math.max(0, Math.floor(a - 1)),
+      y0 = Math.max(0, Math.floor(b - 1)),
+      w = Math.min(256, Math.ceil(c + 1)) - x0,
+      h = Math.min(256, Math.ceil(d + 1)) - y0,
+      m = mk(Math.max(1, w * AT), Math.max(1, h * AT)),
+      x = m.getContext('2d');
+    x.scale(AT, AT);
+    x.translate(-x0, -y0);
+    x.lineWidth = 0.8;
+    x.lineJoin = 'round';
+    for (const t of p.tri) {
+      poly(x, t.uv);
+      x.fill();
+      x.stroke();
+    }
+    return { c: m, x0, y0, w, h };
+  }
+  const greyOf = (c) => {
+    const S = 1024,
+      soft = mk(S),
+      y = soft.getContext('2d'),
+      o = mk(S),
+      z = o.getContext('2d', { willReadFrequently: true });
+    y.filter = 'blur(26px)';
+    for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) if (a || b) y.drawImage(c, a * 24, b * 24);
+    y.drawImage(c, 0, 0);
+    z.drawImage(c, 0, 0);
+    const A = z.getImageData(0, 0, S, S),
+      B = y.getImageData(0, 0, S, S).data,
+      d = A.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11 + 14) / (B[i] * 0.3 + B[i + 1] * 0.59 + B[i + 2] * 0.11 + 14),
+        q = clamp(127 + (v - 1) * 105, 20, 235);
+      d[i] = d[i + 1] = d[i + 2] = q;
+      d[i + 3] = 255;
+    }
+    z.putImageData(A, 0, 0);
+    return o;
+  }; // light and dark of a finished picture, without its colours
+  async function tankModel(id) {
+    const [k, n, v] = id.split('/'),
+      [ver, h, det, lm] = GAME[k][n][v],
+      g = geoOf(h),
+      [d, l] = await Promise.all([gameImg(det), lm < 0 ? null : gameImg(lm)]),
+      big = (i) => {
+        const c = mk(1024),
+          x = c.getContext('2d');
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(i, 0, 0, 1024, 1024);
+        return c;
+      };
+    const whole = lm < 0,
+      m = {
+        id,
+        tank: whole ? undefined : k,
+        whole: whole ? k : '',
+        ver,
+        name: n,
+        geo: h,
+        PARTS: g.parts,
+        SPOT: g.parts.map((p) => {
+          const [a, b, c, e] = p.box;
+          return [(a + c) / 2, (b + e) / 2, 0, 0, 0, p.turn, Math.max(c - a, e - b, 4) / 54, p.flip];
+        }),
+        det: big(d),
+        lm: l ? big(l) : greyOf(big(d)),
+        px: d.width,
+        file: det,
+        g,
+      };
+    m.fresh = () => ({
+      s: g.parts.map((p) => mkPart(whole ? (k === 'b' ? 30 : 70) : p.metal > 0.55 ? 15 : 100)),
+      e: [],
+      c: [],
+      ...(!whole && { paint: garage.paint }),
+    });
+    const mid = k !== 'h' ? [0, 1, 2].map((q) => (g.low[q] + g.high[q]) / 2) : [0, 90, 0];
+    m.scale = k !== 'h' ? (k === 'b' ? 2.1 : 1.9) / Math.max(...[0, 1, 2].map((q) => g.high[q] - g.low[q])) : 1 / 290;
+    m.shift = mid.map((q) => -q * m.scale);
+    return m;
+  }
+  const shadeOf = (x, m, a) => {
+    x.globalCompositeOperation = 'hard-light';
+    x.globalAlpha = a;
+    x.drawImage(m, 0, 0, 256, 256);
+    x.globalCompositeOperation = 'source-over';
+    x.globalAlpha = 1;
+  };
+  function underTank() {
+    if (M.whole) {
+      underKey = 'game';
+      return M.det;
+    }
+    const k = B0.paint;
+    if (underKey !== k || !under.a) {
+      underKey = k;
+      const c = mk(1024),
+        x = c.getContext('2d'),
+        t = TX[k] ?? TX['g-green'];
+      x.scale(4, 4);
+      if (t.pic) {
+        const p = x.createPattern(t.pic, 'repeat'),
+          q = ((t.px / t.pic.width) * 256) / M.px;
+        p.setTransform(new DOMMatrix().scale(q));
+        x.fillStyle = p;
+      } else x.fillStyle = '#404822';
+      x.fillRect(0, 0, 256, 256);
+      shadeOf(x, M.lm, 1);
+      x.drawImage(M.det, 0, 0, 256, 256);
+      under = { a: c };
+    }
+    return under.a;
+  }
+  /* flat pictures: the parts are found by colour or place in the picture itself */
+  const SPLIT = {
+    zone: {
+      names: ['Sign', 'Frame'],
+      f: (u, v, r, g, b, W, H, id) => {
+        const x = u - W / 2,
+          y = v - H / 2;
+        return +(Math.hypot(x, y) > W * (id === 'z/gold' ? 0.3 : 0.275));
+      },
+    },
+    flag: {
+      names: ['Cloth', 'Emblem', 'Frame and pole'],
+      f: (u, v, r, g, b, W, H, id) => {
+        const x = u / W,
+          y = v / H,
+          red = id === 'x/red' ? r > 120 && r > g * 1.7 && r > b * 1.7 && r - g > 70 : b > 60 && b > r * 1.35 && b > g * 1.08,
+          em = Math.hypot(x - 0.5, (y - 0.29) * 2) < 0.3;
+        return y > 0.56 || (!red && !em) ? 2 : em && !red ? 1 : 0;
+      },
+    },
+    tree: { names: ['Tree'], f: () => 0 },
+    para: { names: ['Panels 1', 'Panels 2'], f: (u, v) => Math.floor((Math.atan2(v - 256, u - 218) / Math.PI) * 6 + 12.5 - 0.5) % 2 },
+  };
+  async function flatModel(id) {
+    const [, file, sort] = FLAT[id],
+      im = await gameImg(GAME.mine[file]),
+      W = im.width,
+      H = im.height,
+      S = SPLIT[sort];
+    if (sort === 'zone') await zoneSigns();
+    const a = mk(W, H),
+      ax = a.getContext('2d', { willReadFrequently: true });
+    ax.drawImage(im, 0, 0);
+    const D = ax.getImageData(0, 0, W, H),
+      d = D.data,
+      N = S.names.length,
+      lab = new Uint8Array(W * H),
+      sum = Array.from({ length: N }, () => [0, 0]);
+    for (let i = 0; i < W * H; i++) {
+      const j = i * 4,
+        q = (lab[i] = S.f(i % W, (i / W) | 0, d[j], d[j + 1], d[j + 2], W, H, id));
+      sum[q][0] += (d[j] * 0.3 + d[j + 1] * 0.59 + d[j + 2] * 0.11) * d[j + 3];
+      sum[q][1] += d[j + 3];
+    }
+    const k = 256 / Math.max(W, H),
+      rect = [(256 - W * k) / 2, (256 - H * k) / 2, W * k, H * k],
+      full = (c) => {
+        const o = mk(1024),
+          x = o.getContext('2d');
+        x.imageSmoothingQuality = 'high';
+        x.scale(4, 4);
+        x.drawImage(c, ...rect);
+        return o;
+      };
+    const grey = new ImageData(W, H);
+    for (let i = 0; i < W * H; i++) {
+      const j = i * 4,
+        m = sum[lab[i]][0] / Math.max(1, sum[lab[i]][1]),
+        v = ((d[j] * 0.3 + d[j + 1] * 0.59 + d[j + 2] * 0.11) / Math.max(8, m)) * 120;
+      grey.data.set([v, v, v, d[j + 3]], j);
+    }
+    const gc = mk(W, H);
+    gc.getContext('2d').putImageData(grey, 0, 0);
+    const cuts = S.names.map((_, q) => {
+      const c = mk(W, H),
+        z = new ImageData(W, H);
+      for (let i = 0; i < W * H; i++) if (lab[i] === q) z.data[i * 4 + 3] = 255;
+      c.getContext('2d').putImageData(z, 0, 0);
+      return { c: full(c), x0: 0, y0: 0, w: 256, h: 256 };
+    });
+    const uv = (x, y) => [rect[0] + x * rect[2], rect[1] + y * rect[3]];
+    let T;
+    if (sort === 'para') {
+      const g = plain(GAME.para[id === 'x/para' ? 0 : 1]);
+      T = g;
+    } else {
+      const w = W / Math.max(W, H),
+        h = H / Math.max(W, H),
+        q =
+          sort === 'zone'
+            ? [
+                [-w, 0, -h],
+                [w, 0, -h],
+                [w, 0, h],
+                [-w, 0, h],
+              ]
+            : [
+                [-w, 2 * h, 0],
+                [w, 2 * h, 0],
+                [w, 0, 0],
+                [-w, 0, 0],
+              ],
+        u = [uv(0, 0), uv(1, 0), uv(1, 1), uv(0, 1)];
+      T = [triOf([q[0], q[2], q[1]], [u[0], u[2], u[1]]), triOf([q[0], q[3], q[2]], [u[0], u[3], u[2]])];
+      if (T[0].n[1] < 0 || T[0].n[2] < 0)
+        T.forEach((t) => {
+          t.n = t.n.map((z) => -z);
+        });
+    }
+    const parts = S.names.map((name, i) => ({
+      id: 's' + i,
+      kind: 's',
+      i,
+      sides: [],
+      name,
+      tri: i ? [] : T,
+      n: sort === 'zone' ? [0, 1, 0] : [0, 0, 1],
+      rim: [],
+      box: [0, 0, 256, 256],
+      metal: 0,
+    }));
+    const m = {
+      id,
+      flat: sort,
+      name: titleOf(id),
+      geo: id,
+      W,
+      H,
+      rect,
+      file,
+      PARTS: parts,
+      SPOT: parts.map(() => [128, 128, 0, 0, 0, 0, 256 / 54, 1]),
+      pic: full(a),
+      lm: full(gc),
+      cuts,
+      T,
+      clear: sort !== 'para',
+    };
+    m.partAt = ([u, v]) => {
+      const x = clamp(((u - rect[0]) / rect[2]) * W, 0, W - 1) | 0,
+        y = clamp(((v - rect[1]) / rect[3]) * H, 0, H - 1) | 0;
+      return parts[lab[y * W + x]];
+    };
+    m.fresh = () => ({ s: parts.map(() => mkPart(100)), e: [], c: [], ...(sort === 'zone' && { z: ZONE0(id) }) });
+    if (sort === 'zone') {
+      const at = m.partAt;
+      m.partAt = (uv) => {
+        if (!m.marks) return at(uv);
+        const z = (room === id ? B0 : ROOMS.get(id).B0).z;
+        return parts[
+          z.ring !== 'none' && (z.mid === 'none' || Math.hypot(uv[0] - 128 - z.mx * 1.28, uv[1] - 128 - z.my * 1.28) > (74 * z.ms) / 100)
+            ? 1
+            : 0
+        ];
+      };
+    }
+    m.scale = sort === 'zone' ? 1 : sort === 'para' ? 1.9 / 440 : 0.8;
+    m.shift = sort === 'zone' ? [0, -0.45, 0] : sort === 'para' ? [0, -0.1, 0] : [0, -0.8, 0];
+    return m;
+  }
+  const plain = (g) => {
+    const v = raw16(g.v, Int16Array),
+      t = raw16(g.t, Int16Array),
+      f = raw16(g.f, Uint16Array),
+      T = [];
+    for (let i = 0; i < f.length; i += 3)
+      T.push(
+        triOf(
+          [0, 1, 2].map((k) => {
+            const j = f[i + k] * 3;
+            return [-v[j] / 10, v[j + 2] / 10, v[j + 1] / 10];
+          }),
+          [0, 1, 2].map((k) => {
+            const j = f[i + k] * 2;
+            return [t[j] / 8, t[j + 1] / 8];
+          }),
+        ),
+      );
+    return T;
+  };
+  const markOf = (p) => (M.marks ? { c: M.marks[p.i] } : maskOf(p)),
+    maskOf = (p) => (M.cuts ? M.cuts[p.i] : (p.mask ??= triMask(p)));
+  const placeOf = (i) => {
+      const [cx, cy, , , , t, k, f] = SPOT[i];
+      return (y) => {
+        y.scale(f / k, 1 / k);
+        y.rotate(-t);
+        y.translate(-cx, -cy);
+      };
+    },
+    putOf = (x, i) => {
+      const [cx, cy, , , , t, k, f] = SPOT[i];
+      x.translate(cx, cy);
+      x.rotate(t);
+      x.scale(f * k, k);
+    };
+  const sizeOf = (i) => clamp(Math.ceil((64 * SPOT[i][6] * AT) / 16) * 16, 96, 1216);
+  function drawPart(p) {
+    // one part of a turret, hull or flat picture, in the same 64 x 64 units as a side of the Gold Box
+    if (M.pics) {
+      M.pic = M.pics[p.i];
+      M.lm = M.lms[p.i];
+    }
+    const s = B0.s[p.i],
+      S = live ? Math.max(96, sizeOf(p.i) >> 1) : sizeOf(p.i),
+      c = mk(S),
+      x = c.getContext('2d'),
+      place = placeOf(p.i);
+    x.scale(S / 64, S / 64);
+    x.translate(32, 32);
+    x.imageSmoothingQuality = 'high';
+    const from = (f) => {
+      x.save();
+      place(x);
+      f();
+      x.restore();
+    };
+    if (s.p.t === 'clean') return c;
+    lay(x, s.p, 64, 64, place);
+    if (s.p.t !== 'keep')
+      from(() => {
+        shadeOf(x, M.lm, M.flat || M.whole ? s.det / 100 : 1);
+        if (M.tank && s.det) {
+          x.globalAlpha = s.det / 100;
+          x.drawImage(M.det, 0, 0, 256, 256);
+        }
+      });
+    if (M.flat) {
+      const o = finish(c, s),
+        y = o.getContext('2d');
+      y.setTransform(S / 64, 0, 0, S / 64, S / 2, S / 2);
+      y.globalCompositeOperation = 'destination-in';
+      place(y);
+      y.drawImage(M.pic, 0, 0, 256, 256);
+      return o;
+    }
+    if (s.L.some((l) => !l.hide)) {
+      const clip = panelPath(s),
+        m = mk(S),
+        y = m.getContext('2d');
+      y.scale(S / 64, S / 64);
+      y.translate(32, 32);
+      for (const l of s.L) {
+        putLayer(x, l, S, clip);
+        putLayer(y, { ...l, mode: 'source-over', gl: 0, sh: 0 }, S, clip);
+      }
+      const h = mk(S),
+        z = h.getContext('2d');
+      z.scale(S / 64, S / 64);
+      z.translate(32, 32);
+      z.save();
+      place(z);
+      z.drawImage(M.lm, 0, 0, 256, 256);
+      z.restore();
+      z.globalCompositeOperation = 'destination-in';
+      z.drawImage(m, -32, -32, 64, 64);
+      x.globalCompositeOperation = 'hard-light';
+      x.globalAlpha = 0.75;
+      x.drawImage(h, -32, -32, 64, 64);
+      x.globalAlpha = 1;
+      x.globalCompositeOperation = 'source-over';
+    } // stickers get the same shading as the paint
+    return finish(c, s);
+  }
+  const cleanPart = (p) => JSON.stringify(B0.s[p.i]) === (M.blanks ??= M.fresh().s.map((s) => JSON.stringify(s)))[p.i];
+  function buildOther() {
+    if (B0.z) zoneBase();
+    const z = B0.z,
+      sep = z && (M.pics || z.po || z.gl || z.mo + z.ro + z.op !== 300) ? [] : null;
+    const flat = M.flat,
+      base = flat ? null : underTank(),
+      key = JSON.stringify(B0) + live;
+    if (atlas?.k === key) return atlas.c;
+    const c = mk(1024),
+      x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    if (base) x.drawImage(base, 0, 0);
+    x.scale(4, 4);
+    for (const p of PARTS) {
+      if (!flat && cleanPart(p)) continue;
+      const v = partPic(p)[0],
+        m = maskOf(p),
+        t = mk(m.c.width, m.c.height),
+        y = t.getContext('2d');
+      y.imageSmoothingQuality = 'high';
+      y.scale(4, 4);
+      y.translate(-m.x0, -m.y0);
+      putOf(y, p.i);
+      y.drawImage(v, -32, -32, 64, 64);
+      y.setTransform(1, 0, 0, 1, 0, 0);
+      y.globalCompositeOperation = 'destination-in';
+      y.drawImage(m.c, 0, 0);
+      if (sep) {
+        sep[p.i] = t;
+        continue;
+      }
+      x.globalCompositeOperation = flat ? 'lighter' : 'source-over';
+      x.drawImage(t, m.x0, m.y0, m.w, m.h);
+    }
+    x.globalCompositeOperation = 'source-over';
+    if (sep) x.drawImage(zoneMix(sep), 0, 0, 256, 256);
+    if (flat) {
+      x.save();
+      x.beginPath();
+      x.rect(...M.rect);
+      x.clip();
+      putOf(x, 0);
+      for (const l of B0.s[0].L) putLayer(x, { ...l, over: true }, 1216, null);
+      x.restore();
+    }
+    atlas = { c, k: key, n: ++atlasNo };
+    return c;
+  }
+  let atlasNo = 0;
+  const viewPic = (p) => {
+    if (M === GOLD) return partPic(p)[0];
+    const S = sizeOf(p.i),
+      c = mk(S),
+      x = c.getContext('2d');
+    x.scale(S / 64, S / 64);
+    x.translate(32, 32);
+    x.imageSmoothingQuality = 'high';
+    if (M.flat) {
+      placeOf(p.i)(x);
+      x.drawImage(buildAtlas(), 0, 0, 256, 256);
+      return c;
+    }
+    x.save();
+    x.globalAlpha = 0.28;
+    x.drawImage(partPic(p)[0], -32, -32, 64, 64);
+    x.restore();
+    const t = mk(S),
+      y = t.getContext('2d');
+    y.drawImage(partPic(p)[0], 0, 0, S, S);
+    y.globalCompositeOperation = 'destination-in';
+    y.scale(S / 64, S / 64);
+    y.translate(32, 32);
+    placeOf(p.i)(y);
+    const m = maskOf(p);
+    y.drawImage(m.c, m.x0, m.y0, m.w, m.h);
+    x.drawImage(t, -32, -32, 64, 64);
+    return c;
+  };
+  /* one style for everything: taken from the Gold Box and put on the parts of the other things */
+  let suit = null;
+  const onlyReal = (s, t) => (s.t === 'keep' || s.t === 'clean' ? surf(t) : copy(s));
+  const suitOf = (b) => ({
+    p: onlyReal(b.s[0].p, 'polished-gold'),
+    b: onlyReal(b.s[0].b, 'polished-gold'),
+    e: onlyReal(b.e[0].p, 'polished-gold'),
+    L: b.s[0].L.filter((l) => !l.hide)
+      .slice(-1)
+      .map(copy),
+  });
+  function roomFor(m, p) {
+    // the biggest free square on a part, away from metal details
+    if (p.free !== undefined) return p.free;
+    const N = 128,
+      c = mk(N),
+      x = c.getContext('2d', { willReadFrequently: true }),
+      g = (p.mask ??= triMask(p));
+    x.drawImage(g.c, g.x0 / 2, g.y0 / 2, g.w / 2, g.h / 2);
+    const A = x.getImageData(0, 0, N, N).data;
+    x.clearRect(0, 0, N, N);
+    x.drawImage(m.det, 0, 0, N, N);
+    const B = x.getImageData(0, 0, N, N).data,
+      q = new Uint8Array(N * N);
+    let best = null;
+    for (let j = 1; j < N; j++)
+      for (let i = 1; i < N; i++) {
+        const k = j * N + i;
+        if (A[k * 4 + 3] < 200 || B[k * 4 + 3] > 215) continue;
+        const n = (q[k] = 1 + Math.min(q[k - 1], q[k - N], q[k - N - 1]));
+        if (!best || n * 2 > best.n) best = { n: n * 2, x: (i + 1) * 2 - n, y: (j + 1) * 2 - n };
+      }
+    return (p.free = best);
+  }
+  function dress(m, st) {
+    const o = m.fresh(),
+      flatten = (s, k = 1) => ({
+        ...copy(s),
+        ...(s.t === 'round' && { t: 'grad', c: [s.c[0], s.c[1], ...s.c.slice(2)] }),
+        sc: s.t === 'round' || s.t === 'grad' ? 100 : Math.max(15, s.sc * k),
+      });
+    if (!st) return o;
+    if (m.whole)
+      o.s.forEach((s, i) => {
+        const n = m.PARTS[i].name,
+          side = / side$/.test(n);
+        s.p = flatten(/ (edge|corner)$/.test(n) ? st.e : st.p);
+        if (side && st.L[0] && !/^(Top|Bottom)/.test(n)) s.L.push(copy(st.L[0]));
+      });
+    else if (m.tank) {
+      o.s.forEach((s, i) => {
+        const metal = m.PARTS[i].metal > 0.55;
+        s.p = flatten(metal ? st.e : st.p);
+        s.det = metal ? 25 : 85;
+      });
+      if (st.L[0])
+        for (const side of [/^(Side|Front)/, /^Top/]) {
+          let best = null;
+          for (const p of m.PARTS)
+            if (side.test(p.name)) {
+              const q = roomFor(m, p);
+              if (q && (!best || q.n > best.n)) best = { ...q, p };
+            }
+          if (!best || best.n < 14) continue;
+          const [cx, cy, , , , t, k, f] = m.SPOT[best.p.i],
+            X = best.x - cx,
+            Y = best.y - cy,
+            l = st.L[0],
+            w = (best.n * 1.05) / k / Math.max(l.w, l.h);
+          o.s[best.p.i].L.push({
+            ...copy(l),
+            x: ((X * Math.cos(t) + Y * Math.sin(t)) / k) * f,
+            y: (-X * Math.sin(t) + Y * Math.cos(t)) / k,
+            w: l.w * w,
+            h: l.h * w,
+            over: false,
+          });
+        }
+    } else if (m.flat === 'zone') {
+      o.s[0].p = flatten(st.p, 0.6);
+      o.s[1].p = flatten(st.e, 0.6);
+    } else if (m.flat === 'flag') {
+      o.s[0].p = flatten(st.p, 0.7);
+      o.s[2].p = flatten(st.e, 0.7);
+    } else if (m.flat === 'para') {
+      o.s[0].p = flatten(st.p, 0.6);
+      o.s[1].p = flatten(st.b.t === st.p.t && st.b.c[0] === st.p.c[0] ? st.e : st.b, 0.6);
+    }
+    return o;
+  }
+  /* rooms: every item has its own design, its own undo and its own chosen part */
+  const GOLD = { id: 'gold', PARTS, SPOT, scale: 1, shift: [0, 0, 0] };
+  let M = GOLD,
+    room = 'gold';
+  const ROOMS = new Map(),
+    KEPT = {};
+  const grab = () => ({
+    M,
+    B0,
+    gWas,
+    gU,
+    gR,
+    cache,
+    atlas,
+    under,
+    underKey,
+    sel3,
+    layer,
+    gTab,
+    target,
+    lastSide,
+    applyAll,
+    allMark,
+    tool,
+    eye: { ...view3 },
+  });
+  const enter = (r) => {
+    ({ M, B0, gWas, gU, gR, cache, atlas, under, underKey, sel3, layer, gTab, target, lastSide, applyAll, allMark, tool } = r);
+    Object.assign(view3, r.eye);
+    PARTS = M.PARTS;
+    SPOT = M.SPOT;
+    PART = Object.fromEntries(PARTS.map((p) => [p.id, p]));
+    if (M.tank && B0.paint !== garage.paint) {
+      B0.paint = garage.paint;
+      gWas = JSON.stringify(B0);
+    }
+  };
+  const within = (id, f) => {
+    if (id === room) return f();
+    const was = grab(),
+      old = room;
+    enter(ROOMS.get(id));
+    room = id;
+    try {
+      return f();
+    } finally {
+      ROOMS.set(id, grab());
+      enter(was);
+      room = old;
+    }
+  };
+  const same = (a, b) =>
+    JSON.stringify(a.s) === JSON.stringify(b.s) &&
+    JSON.stringify(a.e) === JSON.stringify(b.e) &&
+    JSON.stringify(a.c) === JSON.stringify(b.c) &&
+    JSON.stringify(a.z) === JSON.stringify(b.z);
+  const auto = (m) => (m.whole ? m.fresh() : dress(m, suit)),
+    roomBox = (id) => (id === room ? B0 : ROOMS.get(id)?.B0),
+    changed = (id) => {
+      const b = roomBox(id);
+      return b ? !same(b, id === 'gold' ? BLANK0 : auto((ROOMS.get(id) ?? { M }).M)) : id in KEPT;
+    };
+  const opening = new Map();
+  async function needRoom(id) {
+    if (id === room || ROOMS.has(id)) {
+      await ready([garage.paint]);
+      return;
+    }
+    if (!opening.has(id))
+      opening.set(
+        id,
+        (async () => {
+          await ready([garage.paint, ...(suit ? usedIn(JSON.stringify(suit)) : [])]);
+          const m = await (FLAT[id] ? flatModel(id) : tankModel(id));
+          let b = auto(m);
+          if (KEPT[id]) {
+            try {
+              const j = JSON.parse(KEPT[id]);
+              await ready(usedIn(KEPT[id]));
+              b = inModel(m, () => tidy(j));
+            } catch (e) {
+              console.warn(e);
+            }
+            delete KEPT[id];
+          }
+          ROOMS.set(id, {
+            M: m,
+            B0: b,
+            gWas: JSON.stringify(b),
+            gU: [],
+            gR: [],
+            cache: {},
+            atlas: null,
+            under: {},
+            underKey: null,
+            sel3: ['s0'],
+            layer: null,
+            gTab: m.tank ? 'paint' : m.flat === 'zone' ? 'zone' : 'surface',
+            target: 'p',
+            lastSide: 's0',
+            applyAll: false,
+            allMark: null,
+            tool: 'move',
+            eye:
+              m.flat === 'zone'
+                ? { yaw: -0.35, pitch: 0.75, z: 1.05 }
+                : m.flat === 'para'
+                  ? { yaw: -0.4, pitch: id === 'x/para' ? 0.55 : -0.6, z: 1 }
+                  : m.flat
+                    ? { yaw: -0.3, pitch: 0.15, z: 1 }
+                    : { yaw: -0.65, pitch: 0.42, z: k3(m) },
+          });
+        })().finally(() => opening.delete(id)),
+      );
+    await opening.get(id);
+  }
+  const k3 = (m) => (m.whole === 'b' ? 1.25 : m.tank === 'h' ? 1.75 : 1.55),
+    onTank = (m) => m.tank === 't' || m.tank === 'h';
+  const inModel = (m, f) => {
+    const o = [M, PARTS];
+    M = m;
+    PARTS = m.PARTS;
+    try {
+      return f();
+    } finally {
+      [M, PARTS] = o;
+    }
+  };
+  const others = () => [...new Set([room, ...ROOMS.keys(), ...Object.keys(KEPT)])].filter((k) => k !== 'gold');
+  const everyBox = () => [room, ...ROOMS.keys()].filter((k, i, a) => a.indexOf(k) === i);
+  async function dressAll(st) {
+    await ready(st ? usedIn(JSON.stringify(st)) : []);
+    const left = [];
+    const was = suit;
+    for (const id of ROOMS.keys())
+      if (id !== 'gold' && id !== room) {
+        const r = ROOMS.get(id);
+        if (r.M.whole) continue;
+        if (same(r.B0, dress(r.M, was))) {
+          const b = dress(r.M, st);
+          if (r.M.tank) b.paint = garage.paint;
+          Object.assign(r, { B0: b, gWas: JSON.stringify(b), gU: [], gR: [], cache: {}, atlas: null, layer: null });
+        } else left.push(titleOf(id));
+      }
+    for (const id in KEPT) if (!/^[bi]/.test(id)) left.push(titleOf(id));
+    suit = st;
+    studio.keep();
+    return left;
+  }
+  const pictureOf = async (id) => {
+    await needRoom(id);
+    return within(id, buildAtlas);
+  }; // the finished texture of any item, for the battle and for downloads
+  GOLD.fresh = goldFresh;
+  studio.on = () => goldRoom() === 'gold' && edited();
+  studio.draw = (size) => {
+    const c = mk(size),
+      x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(within('gold', buildAtlas), 0, 0, size, size);
+    return c;
+  };
+  studio.clear = () => {
+    if (!edited()) return;
+    within('gold', () => {
+      B0 = goldFresh();
+      layer = null;
+      step2();
+    });
+  };
+
+  /* ---------- Gold Box editor: 3D view ---------- */
+  const c3 = E('gx3'),
+    g3d = c3.getContext('webgl', { antialias: true, alpha: true, preserveDrawingBuffer: true }),
+    view3 = { yaw: -0.6, pitch: 0.4, z: 1.3 };
+  let P3 = null,
+    u3 = {},
+    tex3,
+    buf3,
+    n3,
+    lineBuf,
+    hover = null,
+    ref = null,
+    marks = true;
+  function init3() {
+    if (P3 || !g3d) return;
+    const g = g3d,
+      sh = (t, s) => {
+        const o = g.createShader(t);
+        g.shaderSource(o, s);
+        g.compileShader(o);
+        g.attachShader(P3, o);
+      };
+    P3 = g.createProgram();
+    sh(
+      g.VERTEX_SHADER,
+      'attribute vec3 p,n;attribute vec2 t;uniform mat3 r;uniform vec2 s;uniform float o;uniform vec4 f;varying vec2 v;varying vec3 m;void main(){vec3 q=r*(p*f.w+f.xyz);v=t;m=r*n;float w=6.-q.z;gl_Position=vec4(q.x*s.x,q.y*s.y,(-q.z*.3-o)*w*.5,w);}',
+    );
+    sh(
+      g.FRAGMENT_SHADER,
+      'precision mediump float;uniform sampler2D x;uniform vec4 k;varying vec2 v;varying vec3 m;void main(){if(k.a>0.){gl_FragColor=vec4(k.rgb*k.a,k.a);return;}float l=.80+.24*max(dot(normalize(m),normalize(vec3(-.35,.6,.75))),0.);vec4 c=texture2D(x,v);gl_FragColor=vec4(c.rgb*(k.a<-1.5?1.:l),c.a);}',
+    );
+    ['p', 'n', 't'].forEach((a, i) => g.bindAttribLocation(P3, i, a));
+    g.linkProgram(P3);
+    g.useProgram(P3);
+    for (const k of ['r', 's', 'o', 'k', 'f']) u3[k] = g.getUniformLocation(P3, k);
+    g.enable(g.DEPTH_TEST);
+    const o = [];
+    for (const p of GOLD.PARTS) {
+      const e = (a, b) => p.v[a].map((q, i) => q - p.v[b][i]),
+        a = e(1, 0),
+        b = e(2, 0);
+      let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      const l = Math.hypot(...n),
+        out = n[0] * p.v[0][0] + n[1] * p.v[0][1] + n[2] * p.v[0][2] > 0;
+      p.n = n.map((q) => (q / l) * (out ? 1 : -1));
+      for (let i = 1; i < p.v.length - 1; i++)
+        for (const j of out ? [0, i, i + 1] : [0, i + 1, i]) o.push(...p.v[j], ...p.n, p.uv[j][0] / 256, p.uv[j][1] / 256);
+    }
+    buf3 = g.createBuffer();
+    g.bindBuffer(g.ARRAY_BUFFER, buf3);
+    g.bufferData(g.ARRAY_BUFFER, new Float32Array(o), g.STATIC_DRAW);
+    n3 = o.length / 8;
+    lineBuf = g.createBuffer();
+    tex3 = g.createTexture();
+    g.enable(g.CULL_FACE);
+  }
+  function send3() {
+    const g = g3d;
+    if (!g || !P3) return;
+    let c = buildAtlas();
+    if (live && M === GOLD) {
+      const h = mk(1024),
+        x = h.getContext('2d');
+      x.drawImage(c, 0, 0, 1024, 1024);
+      c = h;
+    }
+    g.bindTexture(g.TEXTURE_2D, tex3);
+    g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE);
+    g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !!M.clear);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, c);
+    g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    g.generateMipmap(g.TEXTURE_2D);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
+    for (const w of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, w, g.CLAMP_TO_EDGE);
+    const e = g.getExtension('EXT_texture_filter_anisotropic');
+    if (e) g.texParameterf(g.TEXTURE_2D, e.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  }
+  const rot3 = () => {
+    const [cy, sy, cp, sp] = [Math.cos(view3.yaw), Math.sin(view3.yaw), Math.cos(view3.pitch), Math.sin(view3.pitch)];
+    return [cy, sp * sy, -cp * sy, 0, cp, sp, sy, -sp * cy, cp * cy];
+  };
+  const scale3 = () => {
+    const r = c3.getBoundingClientRect(),
+      z = Math.min(r.width, r.height) * 2.5 * view3.z;
+    return [z / r.width, z / r.height];
+  };
+  function draw3() {
+    const g = g3d;
+    if (!g || !P3 || !gOpen) return;
+    const r = c3.getBoundingClientRect(),
+      d = Math.min(2, devicePixelRatio || 1),
+      W = Math.max(1, (r.width * d) | 0),
+      H = Math.max(1, (r.height * d) | 0);
+    if (c3.width !== W || c3.height !== H) {
+      c3.width = W;
+      c3.height = H;
+    }
+    g.viewport(0, 0, W, H);
+    g.clearColor(0, 0, 0, 0);
+    g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
+    g.uniformMatrix3fv(u3.r, false, rot3());
+    g.uniform2f(u3.s, ...scale3());
+    const at = (b) => {
+        g.bindBuffer(g.ARRAY_BUFFER, b);
+        [
+          [0, 3, 0],
+          [1, 3, 12],
+          [2, 2, 24],
+        ].forEach(([l, n, o]) => {
+          g.enableVertexAttribArray(l);
+          g.vertexAttribPointer(l, n, g.FLOAT, false, 32, o);
+        });
+      },
+      spot = (d, w) => g.uniform4f(u3.f, ...d, w);
+    g.uniform4f(u3.k, 0, 0, 0, 0);
+    g.uniform1f(u3.o, 0);
+    if (M !== GOLD) {
+      // the item itself, what stands next to it, and the outline of the chosen parts
+      g.enable(g.BLEND);
+      g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+      for (const [b, t, d, w] of mates()) {
+        g.bindTexture(g.TEXTURE_2D, t);
+        at(b.b);
+        spot(d, w);
+        g.drawArrays(g.TRIANGLES, 0, b.n);
+      }
+      const own = glBuf('m' + (M.flat === 'zone' || M.flat === 'flag' || M.flat === 'tree' ? room : M.tank || M.whole ? M.geo : room), () =>
+        meshData(M.T ?? PARTS.flatMap((p) => p.tri)),
+      );
+      if (M.clear) g.disable(g.CULL_FACE);
+      g.uniform4f(u3.k, 0, 0, 0, M.clear ? -2 : 0);
+      g.bindTexture(g.TEXTURE_2D, tex3);
+      at(own.b);
+      spot(M.shift, M.scale);
+      g.drawArrays(g.TRIANGLES, 0, own.n);
+      if (marks && page !== 'paints') {
+        g.uniform1f(u3.o, 0.004);
+        if (M.flat) {
+          const [c, key] = outline(aims()),
+            t = glTex('outline', c, key);
+          g.uniform4f(u3.k, 0, 0, 0, -2);
+          g.bindTexture(g.TEXTURE_2D, t);
+          at(own.b);
+          g.drawArrays(g.TRIANGLES, 0, own.n);
+        } else {
+          const line = (ids, w, col) => {
+            const o = [];
+            for (const id of ids)
+              for (const [A, B, C] of PART[id].rim) {
+                const e = V3.sub(B, A),
+                  l = Math.hypot(...e) || 1,
+                  u = e.map((q) => q / l),
+                  v = V3.sub(C, A),
+                  h = v[0] * u[0] + v[1] * u[1] + v[2] * u[2],
+                  n = V3.unit(v.map((q, i) => q - u[i] * h)),
+                  k = Math.min(w / M.scale, 9e9),
+                  P = (q) => q.map((z, i) => z + n[i] * k);
+                for (const q of [A, B, P(B), A, P(B), P(A)]) o.push(...q, 0, 0, 1, 0, 0);
+              }
+            if (!o.length) return;
+            g.bindBuffer(g.ARRAY_BUFFER, lineBuf);
+            g.bufferData(g.ARRAY_BUFFER, new Float32Array(o), g.DYNAMIC_DRAW);
+            at(lineBuf);
+            g.uniform4f(u3.k, ...col);
+            g.drawArrays(g.TRIANGLES, 0, o.length / 8);
+          };
+          g.disable(g.CULL_FACE);
+          if (hover && PART[hover] && !sel3.includes(hover)) line([hover], 0.016, [1, 1, 1, 0.9]);
+          if (aims().length > sel3.length) line(aims(), 0.006, [0.15, 0.52, 1, 1]);
+          line(sel3, 0.016, [0.15, 0.52, 1, 1]);
+        }
+        g.uniform1f(u3.o, 0);
+      }
+      g.enable(g.CULL_FACE);
+      g.disable(g.BLEND);
+      return;
+    }
+    spot([0, 0, 0], 1);
+    g.bindTexture(g.TEXTURE_2D, tex3);
+    at(buf3);
+    g.drawArrays(g.TRIANGLES, 0, n3);
+    if (!marks) return;
+    const ribbon = (p, w, col) => {
+      const o = [],
+        N = p.v.length,
+        m = [0, 1, 2].map((k) => p.v.reduce((a, v) => a + v[k], 0) / N),
+        out = p.v.map((v) => {
+          const l = Math.hypot(...v.map((q, i) => q - m[i]));
+          return v.map((q, i) => q + ((m[i] - q) * w) / l);
+        });
+      for (let i = 0; i < N; i++) {
+        const j = (i + 1) % N;
+        for (const v of [p.v[i], p.v[j], out[j], p.v[i], out[j], out[i]]) o.push(...v, 0, 0, 1, 0, 0);
+      }
+      g.bindBuffer(g.ARRAY_BUFFER, lineBuf);
+      g.bufferData(g.ARRAY_BUFFER, new Float32Array(o), g.DYNAMIC_DRAW);
+      at(lineBuf);
+      g.uniform4f(u3.k, ...col);
+      g.uniform1f(u3.o, 0.004);
+      g.drawArrays(g.TRIANGLES, 0, o.length / 8);
+    };
+    g.disable(g.CULL_FACE);
+    g.enable(g.BLEND);
+    g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+    const facing = (p) => {
+      const R = rot3(),
+        z = [0, 1, 2].map((k) => R[k] * p.n[0] + R[3 + k] * p.n[1] + R[6 + k] * p.n[2]),
+        q = [0, 1, 2].map((k) => R[k] * p.v[0][0] + R[3 + k] * p.v[0][1] + R[6 + k] * p.v[0][2]);
+      return -z[0] * q[0] - z[1] * q[1] + z[2] * (6 - q[2]) > 0;
+    };
+    if (hover && !sel3.includes(hover) && facing(PART[hover])) ribbon(PART[hover], 0.035, [1, 1, 1, 0.85]);
+    for (const id of aims()) if (facing(PART[id])) ribbon(PART[id], sel3.includes(id) ? 0.03 : 0.01, [0.15, 0.52, 1, 1]);
+    g.disable(g.BLEND);
+    g.enable(g.CULL_FACE);
+  }
+  function ray(px, py) {
+    // what is under the mouse, and where on that side
+    const r = c3.getBoundingClientRect(),
+      [sx, sy] = scale3(),
+      a = ((px / r.width) * 2 - 1) / sx,
+      b = (1 - (py / r.height) * 2) / sy,
+      R = rot3(),
+      inv = (v) => [
+        R[0] * v[0] + R[1] * v[1] + R[2] * v[2],
+        R[3] * v[0] + R[4] * v[1] + R[5] * v[2],
+        R[6] * v[0] + R[7] * v[1] + R[8] * v[2],
+      ],
+      D = inv([a, b, -1]),
+      dt = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2],
+      X = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]],
+      S = (p, q) => p.map((v, i) => v - q[i]);
+    let best = null,
+      O = inv([0, 0, 6]);
+    if (M !== GOLD) {
+      O = O.map((q, i) => (q - M.shift[i]) / M.scale);
+      for (const p of PARTS)
+        for (const T of p.tri) {
+          const f = dt(T.n, D);
+          if (f >= 0 && !M.clear) continue;
+          const A = T.v[0],
+            e1 = S(T.v[1], A),
+            e2 = S(T.v[2], A),
+            h = X(D, e2),
+            q = dt(e1, h);
+          if (Math.abs(q) < 1e-9) continue;
+          const s = S(O, A),
+            u = dt(s, h) / q,
+            w = X(s, e1),
+            v = dt(D, w) / q,
+            t = dt(e2, w) / q;
+          if (u < 0 || v < 0 || u + v > 1 || t < 0 || (best && best.t < t)) continue;
+          best = { t, p, uv: [0, 1].map((k) => T.uv[0][k] * (1 - u - v) + T.uv[1][k] * u + T.uv[2][k] * v) };
+        }
+      if (best) {
+        if (M.flat) best.p = tool === 'move' ? M.partAt(best.uv) : PART[sel3[0]];
+        const [cx, cy, , , , t, k, f] = SPOT[best.p.i],
+          x = best.uv[0] - cx,
+          y = best.uv[1] - cy;
+        best.at = [((x * Math.cos(-t) - y * Math.sin(-t)) / k) * f, (x * Math.sin(-t) + y * Math.cos(-t)) / k];
+      }
+      return best;
+    }
+    for (const p of PARTS) {
+      if (dt(p.n, D) >= 0) continue;
+      for (let i = 1; i < p.v.length - 1; i++) {
+        const A = p.v[0],
+          e1 = S(p.v[i], A),
+          e2 = S(p.v[i + 1], A),
+          h = X(D, e2),
+          q = dt(e1, h);
+        if (Math.abs(q) < 1e-9) continue;
+        const s = S(O, A),
+          u = dt(s, h) / q,
+          w = X(s, e1),
+          v = dt(D, w) / q,
+          t = dt(e2, w) / q;
+        if (u < 0 || v < 0 || u + v > 1 || t < 0 || (best && best.t < t)) continue;
+        const T = [0, 1].map((k) => p.uv[0][k] * (1 - u - v) + p.uv[i][k] * u + p.uv[i + 1][k] * v);
+        best = { t, p, uv: T };
+      }
+    }
+    if (best?.p.kind === 's') {
+      const [cx, cy, , , , t] = SPOT[best.p.i],
+        x = best.uv[0] - cx,
+        y = best.uv[1] - cy;
+      best.at = [x * Math.cos(-t) - y * Math.sin(-t), x * Math.sin(-t) + y * Math.cos(-t)];
+    }
+    return best;
+  }
+  let spin3 = 0;
+  function turnTo(id) {
+    if (M.flat) return;
+    const s = PART[id].sides,
+      n = PART[id].n,
+      a =
+        M.tank || M.whole
+          ? [
+              Math.atan2(-n[0], n[2] || 1e-6) + (Math.abs(n[1]) > 0.8 ? -0.6 : 0),
+              clamp(Math.atan2(n[1], Math.hypot(n[0], n[2])), -1.2, 1.1) * 0.8 + 0.1,
+            ]
+          : s.length === 1
+            ? LOOKAT[s[0]]
+            : (() => {
+                const ring = s.filter((q) => q < 4),
+                  cap = s.find((q) => q > 3),
+                  v = ring.map((q) => LOOKAT[q][0]);
+                let y = Math.atan2(
+                  v.reduce((m, q) => m + Math.sin(q), 0),
+                  v.reduce((m, q) => m + Math.cos(q), 0),
+                );
+                return [y, cap === 4 ? 0.7 : cap === 5 ? -0.7 : 0.15];
+              })();
+    const ty = a[0] - (s.length === 1 && s[0] < 4 ? 0.32 : 0),
+      y0 = view3.yaw,
+      dy = Math.atan2(Math.sin(ty - y0), Math.cos(ty - y0)),
+      p0 = view3.pitch,
+      dp = (s.length === 1 && s[0] < 4 ? 0.24 : a[1] * (s.length === 1 ? 0.82 : 1)) - p0,
+      T = performance.now(),
+      me = ++spin3;
+    if (matchMedia('(prefers-reduced-motion:reduce)').matches) {
+      view3.yaw += dy;
+      view3.pitch += dp;
+      draw3();
+      return;
+    }
+    const go = (n) => {
+      if (me !== spin3) return;
+      const t = Math.min(1, (n - T) / 380),
+        e = 1 - (1 - t) ** 3;
+      view3.yaw = y0 + dy * e;
+      view3.pitch = p0 + dp * e;
+      draw3();
+      if (t < 1) requestAnimationFrame(go);
+    };
+    requestAnimationFrame(go);
+  }
+  let q3 = false;
+  function paint3() {
+    if (q3) return;
+    q3 = true;
+    requestAnimationFrame(() => {
+      q3 = false;
+      if (!gOpen) return;
+      try {
+        send3();
+        draw3();
+        draw2();
+        if (!live) thumbs();
+      } catch (e) {
+        console.error(e);
+        gMsg('Something went wrong while drawing. Press Undo.', 1);
+      }
+    });
+  }
+
+  /* things that stand next to the item in the 3D view: the hull under a turret, the ground and the falling box, a flag stand */
+  const texGl = new Map();
+  function glTex(key, src, stamp, repeat) {
+    const g = g3d;
+    let t = texGl.get(key);
+    if (!t) texGl.set(key, (t = { t: g.createTexture() }));
+    g.bindTexture(g.TEXTURE_2D, t.t);
+    if (t.s !== stamp) {
+      t.s = stamp;
+      g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, src);
+      g.generateMipmap(g.TEXTURE_2D);
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
+      for (const w of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, w, repeat ? g.REPEAT : g.CLAMP_TO_EDGE);
+    }
+    return t.t;
+  }
+  const bufs = new Map();
+  const glBuf = (key, make) => {
+    let b = bufs.get(key);
+    if (!b) {
+      const g = g3d,
+        d = make();
+      b = { b: g.createBuffer(), n: d.length / 8 };
+      g.bindBuffer(g.ARRAY_BUFFER, b.b);
+      g.bufferData(g.ARRAY_BUFFER, d, g.STATIC_DRAW);
+      bufs.set(key, b);
+    }
+    return b;
+  };
+  const extra = {};
+  let extraOn = ''; // pictures that have to be loaded first
+  async function needMates() {
+    // loads what stands next to the current item, then draws again
+    const id = room,
+      m = M;
+    try {
+      if (onTank(m)) {
+        const k = m.tank === 't' ? 'h' : 't',
+          o = tankId(k);
+        if (garage.whole || page === 'paints') await needRoom(o);
+      }
+      if (m.flat === 'zone' || m.flat === 'flag')
+        extra.ground ??= await gameImg(GAME.map.x[GAME.map.i[1]][0]).then(() => gameImg(GAME.grass));
+      if (m.flat === 'flag') extra[id] ??= await gameImg(GAME.stand[id === 'x/red' ? 0 : 1].x);
+      if (m.flat === 'para') await needRoom(id === 'x/para' ? 'x/para_in' : 'x/para');
+    } catch (e) {
+      console.warn(e);
+    }
+    if (room === id) {
+      mateStamp = 0;
+      paint3();
+    }
+  }
+  let mateStamp = 0;
+  const boxMesh = () => {
+    const o = [];
+    for (const p of GOLD.PARTS)
+      for (let i = 1; i < p.v.length - 1; i++) {
+        const t = triOf([p.v[0], p.v[i], p.v[i + 1]], [p.uv[0], p.uv[i], p.uv[i + 1]]);
+        if (t.n[0] * p.v[0][0] + t.n[1] * p.v[0][1] + t.n[2] * p.v[0][2] < 0) {
+          [t.v[1], t.v[2]] = [t.v[2], t.v[1]];
+          [t.uv[1], t.uv[2]] = [t.uv[2], t.uv[1]];
+          t.n = t.n.map((q) => -q);
+        }
+        o.push(t);
+      }
+    return meshData(o);
+  };
+  const crateMesh = () => {
+    const o = [];
+    for (const f of MODELS.crate)
+      for (let i = 1; i < f.length - 1; i++) {
+        const P = [f[0], f[i], f[i + 1]],
+          t = triOf(
+            P.map((v) => [v[0] / 75, v[2] / 75, -v[1] / 75]),
+            P.map((v) => [v[3] * 256, v[4] * 256]),
+          );
+        if (t.n[0] * t.v[0][0] + t.n[1] * t.v[0][1] + t.n[2] * t.v[0][2] < 0) {
+          [t.v[1], t.v[2]] = [t.v[2], t.v[1]];
+          [t.uv[1], t.uv[2]] = [t.uv[2], t.uv[1]];
+          t.n = t.n.map((q) => -q);
+        }
+        o.push(t);
+      }
+    return meshData(o);
+  };
+  const boxShapes = {},
+    shapeOf = (h) =>
+      (boxShapes[h] ??=
+        h === GAME.mb
+          ? boxMesh()
+          : h === GAME.mc
+            ? crateMesh()
+            : (() => {
+                const g = geoOf(h),
+                  mid = g.low.map((q, i) => (q + g.high[i]) / 2),
+                  k = Math.min(1 / 75, 2.3 / Math.max(...g.high.map((q, i) => q - g.low[i])));
+                return meshData(g.parts.flatMap((p) => p.tri.map((t) => ({ ...t, v: t.v.map((v) => v.map((q, i) => (q - mid[i]) * k)) }))));
+              })()); // the shape of any box, 2 units wide
+  const mountOf = (hull, turret) => {
+    const p = hull.g.pts,
+      k = Object.keys(p).find((q) => /mount/.test(q));
+    return p[k] ?? [0, hull.g.high[1], 0];
+  };
+  const quad = (s, y, n) =>
+    meshData([
+      triOf(
+        [
+          [-s, y, -s],
+          [-s, y, s],
+          [s, y, s],
+        ],
+        [
+          [0, 0],
+          [0, 256 * n],
+          [256 * n, 256 * n],
+        ],
+      ),
+      triOf(
+        [
+          [-s, y, -s],
+          [s, y, s],
+          [s, y, -s],
+        ],
+        [
+          [0, 0],
+          [256 * n, 256 * n],
+          [256 * n, 0],
+        ],
+      ),
+    ]);
+  function mates() {
+    // [buffer, texture, move, scale]
+    const l = [],
+      s = M.scale,
+      d = M.shift;
+    if (onTank(M) && (garage.whole || page === 'paints')) {
+      const k = M.tank === 't' ? 'h' : 't',
+        id = tankId(k),
+        r = ROOMS.get(id);
+      if (r) {
+        const c = within(id, buildAtlas),
+          n = ROOMS.get(id).atlas.n,
+          m = r.M,
+          mt = M.tank === 't' ? mountOf(m).map((q) => -q) : mountOf(M);
+        l.push([
+          glBuf('m' + m.geo, () => meshData(m.g.parts.flatMap((p) => p.tri))),
+          glTex('mate', c, id + n),
+          d.map((q, i) => q + mt[i] * s),
+          s,
+        ]);
+      }
+    }
+    if (M.flat === 'zone') {
+      if (extra.ground) l.push([glBuf('ground', () => quad(2.4, -0.012, 3)), glTex('ground', extra.ground, 1, true), d, 1]);
+      const key = room.slice(2),
+        h = hashOf(key);
+      mateStamp ||= Date.now();
+      l.push([
+        glBuf('box' + h, () => shapeOf(h)),
+        glTex('box' + key, texGl.get('box' + key)?.s === mateStamp ? null : compose(key, 512), mateStamp),
+        [d[0], d[1] + 1.35, d[2]],
+        0.5,
+      ]);
+    }
+    if (M.flat === 'flag') {
+      if (extra.ground)
+        l.push([
+          glBuf('ground2', () => quad(1.5, 0, 2)),
+          glTex('ground', extra.ground, 1, true),
+          d.map((q, i) => (i === 1 ? q - 0.16 : q)),
+          1,
+        ]);
+      if (extra[room])
+        l.push([
+          glBuf('st' + room, () => meshData(plain(GAME.stand[room === 'x/red' ? 0 : 1]))),
+          glTex('st' + room, extra[room], 1),
+          d.map((q, i) => (i === 1 ? q - 0.16 : q)),
+          0.0035,
+        ]);
+    }
+    if (M.flat === 'para') {
+      const id = room === 'x/para' ? 'x/para_in' : 'x/para',
+        r = ROOMS.get(id);
+      if (r) l.push([glBuf('m' + id, () => meshData(r.M.T)), glTex('mate', within(id, buildAtlas), id + ROOMS.get(id).atlas.n), d, s]);
+    }
+    return l;
+  }
+  const outlines = new Map();
+  function outline(ids) {
+    const key = room + ids + (M.marks ? M.zk : '');
+    if (!outlines.has(key)) {
+      if (outlines.size > 12) outlines.clear();
+      const S = 512,
+        m = mk(S),
+        x = m.getContext('2d');
+      for (const i of ids) x.drawImage(markOf(PART[i]).c, 0, 0, S, S);
+      if (M.flat) {
+        x.globalCompositeOperation = 'destination-in';
+        x.fillRect(M.rect[0] * 2, M.rect[1] * 2, M.rect[2] * 2, M.rect[3] * 2);
+      }
+      const f = flat1(m, '#2684ff', 0, 0),
+        o = mk(S),
+        y = o.getContext('2d');
+      for (let a = 0; a < 16; a++) y.drawImage(f, Math.cos(a * 0.3927) * 1.5, Math.sin(a * 0.3927) * 1.5);
+      y.globalCompositeOperation = 'destination-out';
+      for (let a = 0; a < 1; a++) y.drawImage(shrink(m), 0, 0);
+      outlines.set(key, o);
+    }
+    return [outlines.get(key), key];
+  }
+  const shrink = (m) => {
+    const S = m.width,
+      o = mk(S),
+      y = o.getContext('2d');
+    y.drawImage(m, 0, 0);
+    y.globalCompositeOperation = 'destination-in';
+    for (let a = 0; a < 8; a++) y.drawImage(m, Math.cos(a * 0.785) * 2.5, Math.sin(a * 0.785) * 2.5);
+    return o;
+  };
+
+  /* ---------- Gold Box editor: flat view ---------- */
+  const c2 = E('gx2'),
+    v2 = { z: 1, x: 0, y: 0 },
+    brush = { w: 2.5, c: '#e5243b', tex: '', m: 1 };
+  let d2 = null,
+    guide = [],
+    grid = false,
+    pen = null;
+  const fr2 = () => {
+    const r = c2.getBoundingClientRect(),
+      k = kind(),
+      [w, h] = k === 's' ? (M.rect ? [(M.rect[2] * 54) / 256 + 3, (M.rect[3] * 54) / 256 + 3] : [58, 58]) : k === 'e' ? [56, 13] : [13, 13],
+      top = Math.max(44, E('gxTools').offsetHeight + 16),
+      s = Math.max(1, Math.min((r.width - 32) / w, (r.height - top - 34) / h)) * v2.z;
+    return { r, s, x: r.width / 2 + v2.x, y: top + (r.height - top - 30) / 2 + v2.y };
+  };
+  function draw2() {
+    if (!gOpen) return;
+    const f = fr2(),
+      d = Math.min(2, devicePixelRatio || 1);
+    c2.width = f.r.width * d;
+    c2.height = f.r.height * d;
+    const x = c2.getContext('2d');
+    x.scale(d, d);
+    x.imageSmoothingQuality = 'high';
+    const p = PART[sel3[0]],
+      v = viewPic(p);
+    x.save();
+    x.translate(f.x, f.y);
+    x.scale(f.s, f.s);
+    if (p.kind === 's') {
+      x.save();
+      x.beginPath();
+      M.rect
+        ? x.rect((-27 * M.rect[2]) / 256, (-27 * M.rect[3]) / 256, (54 * M.rect[2]) / 256, (54 * M.rect[3]) / 256)
+        : x.rect(-HALF, -HALF, 2 * HALF, 2 * HALF);
+      x.shadowColor = '#0006';
+      x.shadowBlur = 14 * d;
+      if (M !== GOLD) x.fillStyle = '#75806f';
+      x.fill();
+      x.shadowColor = 'transparent';
+      x.clip();
+      if (M.flat) {
+        x.fillStyle = '#7f8a79';
+        for (let i = -14; i < 14; i++) for (let j = -14; j < 14; j++) if ((i + j) & 1) x.fillRect(i * 2, j * 2, 2, 2);
+      }
+      x.drawImage(v, -32, -32, 64, 64);
+      x.restore();
+      if (grid) {
+        x.strokeStyle = '#2684ff66';
+        x.lineWidth = 1 / f.s;
+        x.beginPath();
+        for (let i = -5; i <= 5; i++) {
+          x.moveTo(i * 5, -HALF);
+          x.lineTo(i * 5, HALF);
+          x.moveTo(-HALF, i * 5);
+          x.lineTo(HALF, i * 5);
+        }
+        x.stroke();
+      }
+    } else if (p.kind === 'e') {
+      x.beginPath();
+      x.rect(-26.85, -5.1, 53.7, 10.2);
+      x.clip();
+      x.drawImage(v.c, -v.W / 2, -v.H / 2, v.W, v.H);
+    } else {
+      x.beginPath();
+      for (const [a, b] of p.uv) x.lineTo(a - v.cx, b - v.cy);
+      x.closePath();
+      x.clip();
+      x.drawImage(v.c, -v.W / 2, -v.W / 2, v.W, v.W);
+    }
+    x.restore();
+    if (p.kind !== 's') return;
+    x.strokeStyle = '#ff2f7d';
+    x.lineWidth = 1;
+    for (const [ax, q] of guide) {
+      x.beginPath();
+      if (ax) {
+        x.moveTo(f.x - HALF * f.s, f.y + q * f.s);
+        x.lineTo(f.x + HALF * f.s, f.y + q * f.s);
+      } else {
+        x.moveTo(f.x + q * f.s, f.y - HALF * f.s);
+        x.lineTo(f.x + q * f.s, f.y + HALF * f.s);
+      }
+      x.stroke();
+    }
+    const h = grips();
+    if (h && tool === 'move') {
+      x.strokeStyle = '#2684ff';
+      x.lineWidth = 2;
+      x.beginPath();
+      for (const i of [0, 2, 4, 6]) x.lineTo(h[i].x, h[i].y);
+      x.closePath();
+      x.stroke();
+      if (!pickedLayer().lock)
+        for (const q of h) {
+          x.beginPath();
+          q.n === 'rot' ? x.arc(q.x, q.y, 7, 0, 7) : x.rect(q.x - 5, q.y - 5, 10, 10);
+          x.fillStyle = q.n === 'rot' ? '#ffb400' : '#fff';
+          x.fill();
+          x.stroke();
+        }
+    }
+    if (pen && (tool === 'brush' || tool === 'erase')) {
+      x.beginPath();
+      x.arc(pen[0], pen[1], Math.max(2, (brush.w / 2) * f.s), 0, 7);
+      x.lineWidth = 3;
+      x.strokeStyle = '#000a';
+      x.stroke();
+      x.lineWidth = 1.2;
+      x.strokeStyle = '#fff';
+      x.stroke();
+    }
+  }
+  function grips() {
+    const l = pickedLayer();
+    if (!l || l.hide) return null;
+    const f = fr2(),
+      a = (l.rot * Math.PI) / 180,
+      C = Math.cos(a),
+      S = Math.sin(a),
+      q = (n, u, v, e = 0) => {
+        const X = (u * l.w) / 2,
+          Y = (v * l.h) / 2 - e / f.s;
+        return { n, u, v, x: f.x + (l.x + X * C - Y * S) * f.s, y: f.y + (l.y + X * S + Y * C) * f.s };
+      };
+    return [
+      q('a', -1, -1),
+      q('a', 0, -1),
+      q('a', 1, -1),
+      q('a', 1, 0),
+      q('a', 1, 1),
+      q('a', 0, 1),
+      q('a', -1, 1),
+      q('a', -1, 0),
+      q('rot', 0, -1, 26),
+    ];
+  }
+  const over2 = (X, Y) =>
+    lays()
+      .L.filter((l) => !l.hide && !l.lock)
+      .reverse()
+      .find((l) => {
+        const a = (-l.rot * Math.PI) / 180,
+          x = X - l.x,
+          y = Y - l.y,
+          u = x * Math.cos(a) - y * Math.sin(a),
+          v = x * Math.sin(a) + y * Math.cos(a),
+          m = 1;
+        if (Math.abs(u) > l.w / 2 + m || Math.abs(v) > l.h / 2 + m) return false;
+        if (l.k !== 'draw') return true;
+        const c = drawLayer(l, 128),
+          d = c.getContext('2d').getImageData(clamp((X + 32) * 2 - 3, 0, 121) | 0, clamp((Y + 32) * 2 - 3, 0, 121) | 0, 7, 7).data;
+        return d.some((q, i) => i % 4 === 3 && q > 20);
+      });
+  /* brush strokes: from the flat view or straight on the 3D box */
+  let stroke = null;
+  function penDown(id, X, Y) {
+    const er = tool === 'erase';
+    if (!sel3.includes(id)) {
+      sel3 = [id];
+      layer = null;
+      gUI();
+    }
+    let l = pickedLayer();
+    if (l?.k !== 'draw' || l.lock) {
+      l = er ? [...lays().L].reverse().find((q) => q.k === 'draw' && !q.lock) : null;
+      if (l) layer = l.id;
+    }
+    if (!l) {
+      if (er) {
+        gMsg('The eraser only rubs out brush drawings. Draw something first.', 1);
+        return;
+      }
+      const n = newLayer('draw', { name: 'Drawing', w: 54, h: 54, st: [] });
+      layer = n.id;
+      for (const s of hosts()) s.L.push(copy(n));
+    }
+    stroke = { id, s: { p: [], w: brush.w, c: brush.c, m: brush.m, er, ...(brush.tex && !er && { t: brush.tex, tc: TX[brush.tex].c }) } };
+    for (const q of sameLayers()) {
+      q.hide = false;
+      q.st.push(stroke.s);
+    }
+    live = true;
+    penMove(X, Y);
+  }
+  function penMove(X, Y) {
+    if (!stroke) return;
+    const l = pickedLayer();
+    if (!l) return;
+    const a = (-l.rot * Math.PI) / 180,
+      x = X - l.x,
+      y = Y - l.y,
+      u = ((x * Math.cos(a) - y * Math.sin(a)) / (l.w / 54)) * (l.fx ? -1 : 1),
+      v = ((x * Math.sin(a) + y * Math.cos(a)) / (l.h / 54)) * (l.fy ? -1 : 1),
+      p = stroke.s.p,
+      n = p.length;
+    if (n && Math.hypot(p[n - 2] - u, p[n - 1] - v) < 0.25) return;
+    p.push(Math.round(u * 100) / 100, Math.round(v * 100) / 100);
+    paint3();
+  }
+  function penUp() {
+    if (!stroke) return;
+    stroke = null;
+    live = false;
+    step2();
+    gUI();
+    paint3();
+  }
+  function suck(id, X, Y) {
+    const v = viewPic(PART[id]),
+      d = v
+        .getContext('2d')
+        .getImageData(
+          clamp(((X + 32) * v.width) / 64, 0, v.width - 1) | 0,
+          clamp(((Y + 32) * v.width) / 64, 0, v.height - 1) | 0,
+          1,
+          1,
+        ).data,
+      c = hex([d[0], d[1], d[2]]);
+    brush.c = c;
+    brush.tex = '';
+    const l = sameLayers();
+    if (l.length && l[0].k !== 'draw') {
+      l.forEach((q) => {
+        q.c = c;
+        if (q.fill === 'tex') q.fill = 'one';
+      });
+      step2();
+    }
+    tool = 'move';
+    gMsg(`Picked ${c}. The brush${l.length && l[0].k !== 'draw' ? ' and the layer' : ''} now use it.`);
+    gUI();
+    paint3();
+  }
+  c2.onpointerdown = (e) => {
+    if (kind() !== 's') return;
+    c2.setPointerCapture(e.pointerId);
+    const f = fr2(),
+      px = e.offsetX,
+      py = e.offsetY,
+      X = (px - f.x) / f.s,
+      Y = (py - f.y) / f.s;
+    if (e.button === 1 || e.altKey) {
+      d2 = { t: 'pan', px, py, x: v2.x, y: v2.y };
+      return;
+    }
+    if (tool === 'pick') return suck(sel3[0], X, Y);
+    if (tool !== 'move') return penDown(sel3[0], X, Y);
+    const g = pickedLayer()?.lock ? null : grips()?.find((q) => Math.hypot(q.x - px, q.y - py) < 13);
+    if (g) {
+      d2 = { t: g.n, g, px, py, o: copy(pickedLayer()) };
+      return;
+    }
+    const l = over2(X, Y);
+    if (!l) {
+      if (layer) {
+        layer = null;
+        gUI();
+        draw2();
+      }
+      d2 = null;
+      return;
+    }
+    if (l.id !== layer) {
+      layer = l.id;
+      gTab = 'layers';
+      gUI();
+    }
+    if (e.shiftKey) {
+      const n = { ...copy(l), id: newLayer('x').id };
+      for (const s of hosts()) s.L.push(copy(n));
+      layer = n.id;
+    }
+    d2 = { t: 'move', px, py, o: copy(pickedLayer()) };
+    draw2();
+  };
+  c2.onpointermove = (e) => {
+    pen = [e.offsetX, e.offsetY];
+    const f = fr2();
+    if (stroke) {
+      for (const q of e.getCoalescedEvents?.() ?? [e]) penMove((q.offsetX - f.x) / f.s, (q.offsetY - f.y) / f.s);
+      return;
+    }
+    if (!d2) {
+      if (tool !== 'move') draw2();
+      return;
+    }
+    const dx = (e.offsetX - d2.px) / f.s,
+      dy = (e.offsetY - d2.py) / f.s,
+      o = d2.o;
+    if (d2.t === 'pan') {
+      v2.x = d2.x + e.offsetX - d2.px;
+      v2.y = d2.y + e.offsetY - d2.py;
+      draw2();
+      return;
+    }
+    if (!d2.on && Math.hypot(dx, dy) * f.s < 3) return;
+    d2.on = live = true;
+    const n = {};
+    guide = [];
+    if (d2.t === 'move') {
+      n.x = o.x + dx;
+      n.y = o.y + dy;
+      if (!e.ctrlKey)
+        for (const [k, s, ax] of [
+          ['x', 'w', 0],
+          ['y', 'h', 1],
+        ]) {
+          const half = o.rot % 180 ? 0 : o[s] / 2;
+          for (const [t, q] of [
+            [0, 0],
+            [-PANEL + half, -PANEL],
+            [PANEL - half, PANEL],
+          ])
+            if (Math.abs(n[k] - t) < 5 / f.s) {
+              n[k] = t;
+              guide.push([ax, q]);
+              break;
+            }
+        }
+    } else if (d2.t === 'rot') {
+      let r = (Math.atan2((e.offsetY - f.y) / f.s - o.y, (e.offsetX - f.x) / f.s - o.x) * 180) / Math.PI + 90;
+      const s = Math.round(r / 45) * 45;
+      r = e.shiftKey ? Math.round(r / 15) * 15 : Math.abs(r - s) < 3 ? s : Math.round(r);
+      n.rot = r > 180 ? r - 360 : r;
+    } else {
+      const { u, v } = d2.g,
+        a = (o.rot * Math.PI) / 180,
+        C = Math.cos(a),
+        S = Math.sin(a),
+        lx = dx * C + dy * S,
+        ly = dy * C - dx * S;
+      n.w = u ? Math.max(1, o.w + lx * u) : o.w;
+      n.h = v ? Math.max(1, o.h + ly * v) : o.h;
+      if (u && v && (o.k !== 'shape') !== e.shiftKey) {
+        const q = Math.max(n.w / o.w, n.h / o.h);
+        n.w = o.w * q;
+        n.h = o.h * q;
+      }
+      if (o.k === 'text') n.fh = 0;
+      const mx = ((n.w - o.w) / 2) * u,
+        my = ((n.h - o.h) / 2) * v;
+      n.x = o.x + mx * C - my * S;
+      n.y = o.y + mx * S + my * C;
+    }
+    for (const l of sameLayers()) Object.assign(l, n);
+    paint3();
+  };
+  c2.onpointerup = c2.onpointercancel = () => {
+    if (stroke) return penUp();
+    if (d2?.on) {
+      live = false;
+      guide = [];
+      step2();
+      gUI();
+      paint3();
+    } else if (d2?.t === 'move') {
+      step2();
+      gUI();
+    }
+    d2 = null;
+  };
+  c2.onpointerleave = () => {
+    pen = null;
+    if (tool !== 'move') draw2();
+  };
+  c2.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const f = fr2(),
+        z = clamp(v2.z * Math.exp(-e.deltaY * 0.0012), 1, 10),
+        q = z / v2.z,
+        cx = f.x - v2.x,
+        cy = f.y - v2.y;
+      v2.x = (e.offsetX - cx) * (1 - q) + v2.x * q;
+      v2.y = (e.offsetY - cy) * (1 - q) + v2.y * q;
+      v2.z = z;
+      if (z === 1) v2.x = v2.y = 0;
+      draw2();
+    },
+    { passive: false },
+  );
+  c3.onpointerdown = (e) => {
+    spin3++;
+    c3.setPointerCapture(e.pointerId);
+    const h = tool !== 'move' && page !== 'paints' && ray(e.offsetX, e.offsetY);
+    if (h?.at) {
+      if (tool === 'pick') return suck(h.p.id, ...h.at);
+      penDown(h.p.id, ...h.at);
+      return;
+    }
+    ref = { x: e.clientX, y: e.clientY, m: 0 };
+  };
+  c3.onpointermove = (e) => {
+    if (stroke) {
+      const h = ray(e.offsetX, e.offsetY);
+      if (h?.at && h.p.id === stroke.id) penMove(...h.at);
+      return;
+    }
+    if (!ref) {
+      if (page === 'paints') {
+        c3.style.cursor = 'grab';
+        c3.title = '';
+        return;
+      }
+      const h = ray(e.offsetX, e.offsetY)?.p.id ?? null;
+      if (h !== hover) {
+        hover = h;
+        c3.title = h && !M.flat ? PART[h].name : '';
+        c3.style.cursor = h ? (tool === 'move' ? 'pointer' : 'crosshair') : 'grab';
+        draw3();
+      }
+      return;
+    }
+    const dx = e.clientX - ref.x,
+      dy = e.clientY - ref.y;
+    if (!ref.m && Math.hypot(dx, dy) < 4) return;
+    ref = { x: e.clientX, y: e.clientY, m: 1 };
+    view3.yaw += dx * 0.008;
+    view3.pitch = clamp(view3.pitch + dy * 0.008, -1.57, 1.57);
+    draw3();
+  };
+  c3.onpointerup = c3.onpointercancel = (e) => {
+    if (stroke) return penUp();
+    if (ref && !ref.m && e.type === 'pointerup') {
+      const h = ray(e.offsetX, e.offsetY);
+      if (h && page !== 'paints') choose3(h.p.id, e.shiftKey || e.ctrlKey || e.metaKey);
+    }
+    ref = null;
+  };
+  c3.onpointerleave = () => {
+    if (hover) {
+      hover = null;
+      draw3();
+    }
+  };
+  c3.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      view3.z = clamp(view3.z * Math.exp(-e.deltaY * 0.001), 0.5, 4);
+      draw3();
+    },
+    { passive: false },
+  );
+  function choose3(id, add, turn) {
+    const ids = Array.isArray(id) ? id : [id];
+    if (add && ids[0][0] === kind()) {
+      for (const i of ids) {
+        if (!sel3.includes(i)) sel3.push(i);
+        else if (sel3.length > 1) sel3 = sel3.filter((q) => q !== i);
+      }
+    } else sel3 = [...ids];
+    if (!pickedLayer()) layer = null;
+    if (kind() !== 's') {
+      tool = 'move';
+      if (gTab === 'panel' || gTab === 'layers') gTab = 'surface';
+    } else if (gTab === 'extras') gTab = 'panel';
+    if (kind() === 's') lastSide = sel3[0];
+    target = 'p';
+    v2.z = 1;
+    v2.x = v2.y = 0;
+    gMsg();
+    gUI();
+    draw3();
+    draw2();
+    if (turn) turnTo(sel3[0]);
+  }
+
+  /* ---------- Gold Box editor: panel ---------- */
+  const el = (t, a = {}, ...k) => {
+    const e = document.createElement(t);
+    for (const [n, v] of Object.entries(a)) if (v !== undefined) n.startsWith('on') || n in e ? (e[n] = v) : e.setAttribute(n, v);
+    e.append(...k.flat().filter((q) => q != null && q !== false));
+    return e;
+  };
+  const sec = (t, ...k) => el('section', {}, t && el('h2', { textContent: t }), ...k),
+    note = (t) => el('p', { className: 'note', textContent: t }),
+    row = (n, ...k) => el('div', { className: 'row' }, el('span', { textContent: n }), ...k),
+    btns = (...k) => el('div', { className: 'btns' }, ...k),
+    btn = (t, f, o = {}) => el('button', { textContent: t, onclick: f, ...o });
+  const doIt = (f, ui = true) => {
+    f();
+    live = false;
+    step2();
+    if (ui) gUI();
+    paint3();
+  };
+  const many = (list, path, out = list) => {
+    const k = path.split('.'),
+      z = k.pop(),
+      at = (o) => k.reduce((a, q) => a[q], o);
+    return {
+      get: () => at(list()[0])[z],
+      set: (v) =>
+        out().forEach((o) => {
+          const q = at(o);
+          if (z in q) q[z] = v;
+        }),
+    };
+  };
+  const slide = (n, m, a, b, u = '', st = 1) => {
+    const o = el('output', { textContent: Math.round(m.get() * 10) / 10 + u }),
+      i = el('input', {
+        type: 'range',
+        min: a,
+        max: b,
+        step: st,
+        value: m.get(),
+        ariaLabel: n,
+        oninput: () => {
+          live = true;
+          m.set(+i.value);
+          o.textContent = i.value + u;
+          paint3();
+        },
+        onchange: () => {
+          live = false;
+          paint3();
+          step2();
+        },
+      });
+    return row(n, i, o);
+  };
+  const col = (n, m) => {
+    const i = el('input', {
+      type: 'color',
+      value: m.get(),
+      ariaLabel: n,
+      title: n,
+      oninput: () => {
+        live = true;
+        m.set(i.value);
+        paint3();
+      },
+      onchange: () => {
+        live = false;
+        paint3();
+        step2();
+      },
+    });
+    return i;
+  };
+  const drop = (n, m, o, after) =>
+    row(
+      n,
+      el(
+        'select',
+        {
+          ariaLabel: n,
+          onchange: (e) =>
+            doIt(() => {
+              m.set(e.target.value);
+              after?.(e.target.value);
+            }),
+        },
+        Object.entries(o).map(([v, t]) => el('option', { value: v, textContent: t, selected: v === String(m.get()) })),
+      ),
+    );
+  const tick2 = (n, m) =>
+    el(
+      'label',
+      { className: 'check' },
+      el('input', { type: 'checkbox', checked: m.get(), onchange: (e) => doIt(() => m.set(e.target.checked)) }),
+      n,
+    );
+  const segs = (o, now, f) =>
+    el(
+      'div',
+      { className: 'seg in' },
+      Object.entries(o).map(([v, n]) => {
+        const b = btn(n, () => f(v));
+        b.setAttribute('aria-pressed', v === now);
+        return b;
+      }),
+    );
+  const mini = {};
+  const swatch = (t) =>
+      (mini[t.id] ??= (() => {
+        const c = mk(120, 76);
+        c.getContext('2d').drawImage(drawPattern(t.pat, t.c, 200, t.id), 0, 0, 120, 76, 0, 0, 120, 76);
+        return c;
+      })()),
+    again = (s) => {
+      const c = mk(s.width, s.height);
+      c.getContext('2d').drawImage(s, 0, 0);
+      return c;
+    };
+  const tiny = (f) => {
+    const c = mk(64),
+      x = c.getContext('2d');
+    x.translate(32, 32);
+    x.scale(25, 25);
+    f(x);
+    return c;
+  };
+  let wantPic = null;
+  const askPic = (f) => {
+    wantPic = f;
+    E('gImg').click();
+  };
+  function surface(list, base, keep, inLayer) {
+    // the controls for one surface; list = the chosen objects, base = where the surface sits in them
+    const s = many(list, base).get(),
+      all = () => list().map((o) => base.split('.').reduce((a, k) => a[k], o)),
+      each = () => {
+        if (!inLayer) level();
+        return all();
+      },
+      m = (p) => many(all, p, each),
+      tx = TX[s.t],
+      cols = s.t === 'plain' ? 1 : s.t === 'grad' || s.t === 'round' ? 2 : tx && tx.img == null ? 4 : 0;
+    const set = async (t) => {
+        await ready([t]);
+        doIt(() =>
+          each().forEach((q) => {
+            q.t = t;
+            if (TX[t]) q.c = [...TX[t].c];
+          }),
+        );
+      },
+      kinds = {
+        ...(keep && {
+          keep: keep === 's' ? 'Keep current' : 'Keep',
+          ...(((keep === 's' && !designOf('gold')?.full) || M.flat) && { clean: M.flat ? 'Empty' : 'No icon' }),
+        }),
+        ...(!inLayer && { plain: 'Colour', grad: 'Blend', round: 'Glow' }),
+        tex: 'Texture',
+        ...(!inLayer && { img: 'Picture' }),
+      };
+    return [
+      !inLayer &&
+        el(
+          'div',
+          { className: 'btns' },
+          Object.entries(kinds).map(([k, n]) => {
+            const b = btn(
+              n,
+              () =>
+                k === 'img'
+                  ? askPic(async (f) => {
+                      const id = await keepPic(f);
+                      doIt(() =>
+                        each().forEach((q) => {
+                          q.t = 'img';
+                          q.img = id;
+                        }),
+                      );
+                    })
+                  : set(k === 'tex' ? 'polished-gold' : k),
+              { className: 'tog' },
+            );
+            b.setAttribute('aria-pressed', k === 'tex' ? !!tx : k === s.t);
+            return b;
+          }),
+        ),
+      cols > 0 &&
+        el(
+          'div',
+          { className: 'btns' },
+          Array.from({ length: cols }, (_, i) => col('Colour ' + (i + 1), m('c.' + i))),
+          cols > 1 &&
+            btn(
+              'Shuffle',
+              () =>
+                doIt(() =>
+                  each().forEach((q) => {
+                    const h = q.c.slice(0, cols);
+                    h.push(h.shift());
+                    q.c.splice(0, cols, ...h);
+                  }),
+                ),
+              { title: 'Swap the colours around' },
+            ),
+          tx &&
+            tx.img == null &&
+            btn('Random colours', () =>
+              doIt(() => {
+                const h = Math.random() * 360,
+                  k = [
+                    [h, 65, 48],
+                    [h + 20, 72, 64],
+                    [h - 15, 60, 22],
+                    [h + 45, 80, 88],
+                  ].map(hsl2);
+                each().forEach((q) => {
+                  q.c = [...k];
+                });
+              }),
+            ),
+        ),
+      s.t !== 'keep' &&
+        s.t !== 'clean' &&
+        s.t !== 'plain' && [
+          slide('Size', m('sc'), 15, 300, '%'),
+          s.t !== 'round' && slide('Turn', m('rot'), -180, 180, '°'),
+          !inLayer && slide('Left / right', m('ox'), -50, 50),
+          !inLayer && slide('Up / down', m('oy'), -50, 50),
+        ],
+      (tx || inLayer) && shelfOf(s.t, set),
+    ].flat(2);
+  }
+  const shown = (t) => {
+    if (t.img == null) return again(swatch(t));
+    const c = mk(120, 76);
+    gameImg(t.img).then((i) => {
+      const k = Math.max(120 / i.width, 76 / i.height);
+      c.getContext('2d').drawImage(i, (120 - i.width * k) / 2, (76 - i.height * k) / 2, i.width * k, i.height * k);
+    });
+    return c;
+  };
+  let seek = '';
+  const shelfOf = (now, set, only) => {
+    if (only && !PAINTS.includes(group)) group = PAINTS.includes(TX[now]?.group) ? TX[now].group : 'Circuits';
+    const box = el('div', { className: 'pick' }),
+      list = () => {
+        const q = seek.trim().toLowerCase(),
+          l = q
+            ? TEX2.filter(
+                (t) => (!only || t.img != null) && (t.name.toLowerCase().includes(q) || tr(t.name).toLowerCase().includes(q)),
+              ).slice(0, 80)
+            : TEX2.filter((t) => t.group === group);
+        box.replaceChildren(
+          ...l.map((t) => {
+            const b = btn(t.name, () => set(t.id));
+            b.prepend(shown(t));
+            b.setAttribute('aria-pressed', t.id === now);
+            return b;
+          }),
+          ...(l.length ? [] : [note('No paint with that name.')]),
+        );
+      },
+      find = el('input', {
+        type: 'text',
+        className: 'seek',
+        value: seek,
+        placeholder: 'Search all paints',
+        ariaLabel: 'Search all paints',
+        oninput: (e) => {
+          seek = e.target.value;
+          list();
+        },
+      });
+    list();
+    const og = (n, l) =>
+      el(
+        'optgroup',
+        { label: n },
+        l.map((g) => el('option', { value: g, textContent: g, selected: g === group })),
+      );
+    return [
+      row(
+        'Kind',
+        el(
+          'select',
+          {
+            ariaLabel: 'Kind of texture',
+            id: 'gKind',
+            onchange: (e) => {
+              group = e.target.value;
+              seek = '';
+              gUI();
+            },
+          },
+          og('Paints from the game', PAINTS),
+          !only && og('More textures', DRAWN),
+        ),
+      ),
+      find,
+      box,
+    ];
+  };
+  const hsl2 = ([h, s, l]) => {
+    h = ((h % 360) + 360) % 360;
+    const a = ((s / 100) * Math.min(l, 100 - l)) / 100,
+      f = (n) => {
+        const k = (n + h / 30) % 12;
+        return 255 * (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+      };
+    return hex([f(0), f(8), f(4)]);
+  };
+  const addL = (l) =>
+    doIt(() => {
+      if (M.rect) {
+        const k = Math.min(M.rect[2], M.rect[3]) / 256;
+        l.w *= k;
+        l.h *= k;
+      }
+      for (const s of hosts()) s.L.push(copy(l));
+      layer = l.id;
+      tool = 'move';
+    });
+  const TABS = {
+    s: { surface: 'Surface', panel: 'Panel', layers: 'Layers', effects: 'Effects', designs: 'Designs' },
+    e: { surface: 'Surface', extras: 'Details', effects: 'Effects', designs: 'Designs' },
+    c: { surface: 'Surface', extras: 'Gems', effects: 'Effects', designs: 'Designs' },
+  };
+  const tabs = () =>
+    M.tank
+      ? { paint: 'Paint', surface: 'Surface', layers: 'Layers', effects: 'Effects', designs: 'Designs' }
+      : M.flat === 'zone'
+        ? { zone: 'Zone', surface: 'Surface', layers: 'Layers', effects: 'Effects', designs: 'Designs' }
+        : M.flat || M.whole
+          ? { surface: 'Surface', layers: 'Layers', effects: 'Effects', designs: 'Designs' }
+          : TABS[kind()];
+  const PG = {
+    paint() {
+      return [
+        sec(
+          'Paint for the whole tank',
+          note('Goes on the turret and the hull together, like in the garage. Use “Surface” for one part.'),
+          ...shelfOf(
+            B0.paint,
+            async (t) => {
+              await ready([t]);
+              doIt(() => {
+                B0.paint = t;
+              });
+            },
+            true,
+          ),
+          btns(btn('Open the Paints page', () => go('paints'))),
+        ),
+        B0.s.some((s) => s.p.t !== 'keep') &&
+          sec(
+            'Parts with their own surface',
+            note('Some parts have their own surface, so the paint does not show there.'),
+            btns(
+              btn('Show the paint on every part', () =>
+                doIt(() =>
+                  B0.s.forEach((s) => {
+                    s.p = surf();
+                  }),
+                ),
+              ),
+            ),
+          ),
+      ];
+    },
+    surface() {
+      const k = kind();
+      return [
+        sec(
+          null,
+          M === GOLD &&
+            k === 's' &&
+            segs({ p: 'Panel', b: 'Around the panel' }, target, (v) => {
+              target = v;
+              gUI();
+            }),
+          ...surface(chosen, M === GOLD && k === 's' ? target : 'p', M === GOLD ? k : 'e'),
+          M !== GOLD &&
+            one().p.t !== 'keep' &&
+            one().p.t !== 'clean' &&
+            slide(M.tank ? 'Metal details' : 'Game shading', many(chosen, 'det'), 0, 100),
+          k !== 's' && one().p.t !== 'keep' && slide(k === 'e' ? 'Rounded look' : 'Depth', many(chosen, 'round'), 0, 100),
+        ),
+        copying(),
+      ];
+    },
+    panel() {
+      return [
+        sec(
+          'Panel shape',
+          drop('Shape', many(chosen, 'sh'), PSHAPE),
+          slide('Size', many(chosen, 'sz'), 20, 106, '%'),
+          slide('Sunken look', many(chosen, 'deep'), 0, 100),
+        ),
+        sec(
+          'Border',
+          slide('Width', many(chosen, 'bw'), 0, 8, '', 0.5),
+          drop('Style', many(chosen, 'bs'), BSTYLE, () =>
+            chosen().forEach((s) => {
+              s.bw ||= 2;
+            }),
+          ),
+          row('Colour', col('Border colour', many(chosen, 'bc'))),
+        ),
+        note('A smaller panel shows more of “Around the panel”, which you set under Surface.'),
+      ];
+    },
+    extras() {
+      return kind() === 'e'
+        ? [
+            spreading() && note('Studs and stripes go on all 12 edges, not on the corners.'),
+            sec(
+              'Studs',
+              slide('How many', many(chosen, 'n'), 0, 12),
+              slide('Size', many(chosen, 'ns'), 30, 170, '%'),
+              row('Colour', col('Stud colour', many(chosen, 'nc'))),
+            ),
+            sec('Stripe', slide('Width', many(chosen, 'ln'), 0, 9, '', 0.5), row('Colour', col('Stripe colour', many(chosen, 'lc')))),
+          ]
+        : [
+            spreading() && note('Gems go on all 8 corners, not on the edges.'),
+            sec(
+              'Corner piece',
+              drop('Kind', many(chosen, 'gem'), GEMS),
+              slide('Size', many(chosen, 'gs'), 40, 190, '%'),
+              row('Colour', col('Gem colour', many(chosen, 'gc'))),
+            ),
+          ];
+    },
+    effects() {
+      const f = (n, k, a, b, u) => slide(n, many(chosen, k), a, b, u);
+      return [
+        sec(
+          'Finish',
+          f('Shine', 'fx.shine', 0, 100),
+          f('Dark edges', 'fx.dark', 0, 100),
+          f('Scratches', 'fx.wear', 0, 100),
+          f('Dirt', 'fx.dirt', 0, 100),
+          f('Grain', 'fx.grain', 0, 100),
+        ),
+        sec(
+          'Colours of this part',
+          f('Tint', 'adj.h', -180, 180, '°'),
+          f('Colour power', 'adj.s', 0, 200),
+          f('Brightness', 'adj.b', -60, 60),
+          f('Contrast', 'adj.c', 50, 180),
+        ),
+        btns(btn('Clear effects', () => doIt(() => chosen().forEach((s) => Object.assign(s, fin()))))),
+      ];
+    },
+    layers() {
+      const l = pickedLayer(),
+        L = lays().L,
+        m = (p) => many(sameLayers, p),
+        out = [];
+      out.push(
+        sec(
+          'Add',
+          btns(
+            btn('Text', () => {
+              const t = newLayer('text', {
+                name: 'Text',
+                text: 'GOLD',
+                font: 0,
+                gap: 0,
+                bend: 0,
+                c: '#ffd045',
+                line: 1,
+                up: 30,
+                h: 15,
+                fh: 15,
+              });
+              fitText(t);
+              addL(t);
+            }),
+            btn('Picture', () =>
+              askPic(async (f) => {
+                const id = await keepPic(f),
+                  i = PIX[id],
+                  k = 36 / Math.max(i.width, i.height);
+                addL(newLayer('pic', { name: 'Picture', img: id, w: i.width * k, h: i.height * k, cutout: '' }));
+              }),
+            ),
+            btn('Brush', () => {
+              tool = 'brush';
+              layer = null;
+              gUI();
+              draw2();
+            }),
+          ),
+          el(
+            'details',
+            {
+              open: openAdd === 'shape',
+              ontoggle: (e) => {
+                if (e.target.open) openAdd = 'shape';
+                else if (openAdd === 'shape') openAdd = '';
+              },
+            },
+            el('summary', { textContent: 'Shapes' }),
+            el(
+              'div',
+              { className: 'pick six' },
+              Object.entries(SHAPES).map(([k, [n, p]]) =>
+                el(
+                  'button',
+                  { title: n, ariaLabel: n, onclick: () => addL(newLayer('shape', { name: n, sh2: k })) },
+                  tiny((x) => {
+                    x.fillStyle = '#23513b';
+                    x.fill(p(), 'evenodd');
+                  }),
+                ),
+              ),
+            ),
+          ),
+          el(
+            'details',
+            {
+              open: openAdd === 'icon',
+              ontoggle: (e) => {
+                if (e.target.open) openAdd = 'icon';
+                else if (openAdd === 'icon') openAdd = '';
+              },
+            },
+            el('summary', { textContent: 'Icons' }),
+            el(
+              'div',
+              { className: 'pick six' },
+              PICS.map((k) =>
+                el(
+                  'button',
+                  {
+                    title: iconName(k),
+                    ariaLabel: iconName(k),
+                    onclick: () => addL(newLayer('icon', { name: iconName(k), ic: k, c: '#ffb400', w: 30, h: 30 })),
+                  },
+                  tiny((x) => ICON[k](x, '#ffb400')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (tool === 'brush' || tool === 'erase')
+        out.push(
+          sec(
+            tool === 'brush' ? 'Brush' : 'Eraser',
+            slide(
+              'Width',
+              {
+                get: () => brush.w,
+                set: (v) => {
+                  brush.w = v;
+                },
+              },
+              0.5,
+              20,
+              '',
+              0.5,
+            ),
+            tool === 'brush' &&
+              row(
+                'Colour',
+                el('input', {
+                  type: 'color',
+                  value: brush.c,
+                  ariaLabel: 'Brush colour',
+                  oninput: (e) => {
+                    brush.c = e.target.value;
+                    brush.tex = '';
+                  },
+                }),
+              ),
+            tool === 'brush' &&
+              drop(
+                'Paint with',
+                {
+                  get: () => brush.tex,
+                  set: (v) => {
+                    brush.tex = v;
+                    ready([v]);
+                  },
+                },
+                { '': 'The colour', ...Object.fromEntries(TEX2.filter((t) => t.group !== 'Plain').map((t) => [t.id, t.name])) },
+              ),
+            drop(
+              'Mirror',
+              {
+                get: () => brush.m,
+                set: (v) => {
+                  brush.m = +v;
+                },
+              },
+              { 1: 'Off', 2: 'Left and right', 4: 'All four corners' },
+            ),
+            note('You can draw here or straight on the 3D model.'),
+          ),
+        );
+      out.push(
+        sec(
+          M === GOLD ? 'Layers on this side' : M.flat ? 'Layers' : 'Layers on this part',
+          !L.length && note('Nothing here yet. Add text, a shape, an icon or a picture.'),
+          ...[...L].reverse().map((q) => {
+            const i = L.indexOf(q),
+              a = btn((q.k === 'text' ? '“' + q.text + '”' : q.name) + (q.lock ? ' (locked)' : ''), () => {
+                layer = layer === q.id ? null : q.id;
+                gUI();
+                draw2();
+              });
+            a.setAttribute('aria-pressed', q.id === layer);
+            const each2 = (f) =>
+                doIt(() =>
+                  hosts().forEach((s) => {
+                    const j = s.L.findIndex((z) => z.id === q.id);
+                    if (j >= 0) f(s.L, j);
+                  }),
+                ),
+              swap = (n) =>
+                each2((A, j) => {
+                  if (A[j + n]) [A[j], A[j + n]] = [A[j + n], A[j]];
+                });
+            return el(
+              'div',
+              { className: 'lay' },
+              a,
+              btn(q.hide ? 'Show' : 'Hide', () =>
+                each2((A, j) => {
+                  A[j].hide = !q.hide;
+                }),
+              ),
+              btn('↑', () => swap(1), { title: 'Move up', ariaLabel: 'Move up', disabled: i === L.length - 1 }),
+              btn('↓', () => swap(-1), { title: 'Move down', ariaLabel: 'Move down', disabled: !i }),
+              btn(
+                '✕',
+                () => {
+                  each2((A, j) => A.splice(j, 1));
+                  if (layer === q.id) layer = null;
+                  gUI();
+                },
+                { title: 'Delete', ariaLabel: 'Delete ' + q.name },
+              ),
+            );
+          }),
+        ),
+      );
+      if (!l) return out;
+      const k = l.k;
+      out.splice(
+        tool === 'move' ? 0 : 1,
+        0,
+        sec(
+          k === 'text' ? 'Text' : l.name,
+          k === 'text' && [
+            row(
+              'Text',
+              el('input', {
+                type: 'text',
+                maxLength: 24,
+                value: l.text,
+                ariaLabel: 'Text',
+                oninput: (e) => {
+                  const v = e.target.value;
+                  sameLayers().forEach((q) => {
+                    q.text = v;
+                    fitText(q);
+                  });
+                  live = true;
+                  paint3();
+                },
+                onchange: () => {
+                  live = false;
+                  step2();
+                  paint3();
+                },
+              }),
+            ),
+            drop('Letters', many(sameLayers, 'font'), Object.fromEntries(FNT.map(([n], i) => [i, n])), (v) =>
+              sameLayers().forEach((q) => {
+                q.font = +v;
+                fitText(q);
+              }),
+            ),
+            slide('Bend', m('bend'), -100, 100),
+            slide(
+              'Letter gap',
+              {
+                get: () => l.gap,
+                set: (v) =>
+                  sameLayers().forEach((q) => {
+                    q.gap = v;
+                    fitText(q);
+                  }),
+              },
+              -20,
+              60,
+            ),
+          ],
+          (k === 'shape' || k === 'text') && [
+            segs({ one: 'Colour', two: 'Blend', tex: 'Texture', ...(k === 'shape' && { none: 'Empty' }) }, l.fill, (v) =>
+              doIt(() =>
+                sameLayers().forEach((q) => {
+                  q.fill = v;
+                  if (v === 'none' && !q.line) q.line = 2;
+                }),
+              ),
+            ),
+            l.fill !== 'tex' &&
+              l.fill !== 'none' &&
+              row('Colour', col('Colour', m('c')), l.fill === 'two' && col('Second colour', m('c2'))),
+          ],
+          k === 'icon' && l.ic !== 'prize' && row('Colour', col('Colour', m('c'))),
+          k === 'pic' && [
+            drop('Cut out as', m('cutout'), {
+              '': 'Whole picture',
+              ...Object.fromEntries(Object.entries(SHAPES).map(([a, b]) => [a, b[0]])),
+            }),
+            btns(
+              btn('Remove background', () => cutBack(l)),
+              btn('Change picture', () =>
+                askPic(async (f) => {
+                  const id = await keepPic(f);
+                  doIt(() =>
+                    sameLayers().forEach((q) => {
+                      q.img = id;
+                      q.h = (q.w * PIX[id].height) / PIX[id].width;
+                    }),
+                  );
+                }),
+              ),
+            ),
+          ],
+          k !== 'draw' &&
+            k !== 'icon' &&
+            (k !== 'pic' || l.cutout) &&
+            row(
+              'Outline',
+              el('input', {
+                type: 'range',
+                min: 0,
+                max: 6,
+                step: 0.25,
+                value: l.line,
+                ariaLabel: 'Outline width',
+                oninput: (e) => {
+                  live = true;
+                  m('line').set(+e.target.value);
+                  paint3();
+                },
+                onchange: () => {
+                  live = false;
+                  step2();
+                  paint3();
+                },
+              }),
+              col('Outline colour', m('lc')),
+            ),
+          slide('Raised look', m('up'), 0, 100),
+          slide('Shadow', m('sh'), 0, 100),
+          row(
+            'Glow',
+            el('input', {
+              type: 'range',
+              min: 0,
+              max: 100,
+              value: l.gl,
+              ariaLabel: 'Glow',
+              oninput: (e) => {
+                live = true;
+                m('gl').set(+e.target.value);
+                paint3();
+              },
+              onchange: () => {
+                live = false;
+                step2();
+                paint3();
+              },
+            }),
+            col('Glow colour', m('gc')),
+          ),
+          slide('Strength', m('op'), 5, 100, '%'),
+          drop('Mixing', m('mode'), {
+            'source-over': 'Normal',
+            multiply: 'Darken',
+            screen: 'Lighten',
+            overlay: 'Overlay',
+            color: 'Colour only',
+            luminosity: 'Light only',
+            difference: 'Invert',
+          }),
+          M === GOLD && tick2('May cover the area around the panel', m('over')),
+          btns(
+            btn('Middle', () =>
+              doIt(() =>
+                sameLayers().forEach((q) => {
+                  q.x = q.y = 0;
+                }),
+              ),
+            ),
+            btn('Fill panel', () =>
+              doIt(() =>
+                sameLayers().forEach((q) => {
+                  q.x = q.y = q.rot = 0;
+                  q.w = q.h = 2 * PANEL;
+                }),
+              ),
+            ),
+            btn('Flip ↔', () =>
+              doIt(() =>
+                sameLayers().forEach((q) => {
+                  q.fx = !q.fx;
+                }),
+              ),
+            ),
+            btn('Flip ↕', () =>
+              doIt(() =>
+                sameLayers().forEach((q) => {
+                  q.fy = !q.fy;
+                }),
+              ),
+            ),
+            btn('Copy', twin),
+            btn(l.lock ? 'Unlock' : 'Lock', () =>
+              doIt(() =>
+                sameLayers().forEach((q) => {
+                  q.lock = !l.lock;
+                }),
+              ),
+            ),
+            !M.flat &&
+              btn(M === GOLD ? 'Put on all sides' : 'Put on all parts', () =>
+                doIt(() =>
+                  B0.s.forEach((s) => {
+                    const i = s.L.findIndex((q) => q.id === l.id);
+                    i < 0 ? s.L.push(copy(l)) : (s.L[i] = copy(l));
+                  }),
+                ),
+              ),
+          ),
+          l.fill === 'tex' && (k === 'shape' || k === 'text') && el('div', {}, ...surface(sameLayers, 'tx', null, true)),
+        ),
+      );
+      return out;
+    },
+    designs() {
+      const gold = M === GOLD,
+        l = shelf(),
+        fits = (d) => !d.d?.model || d.d.model === M.geo,
+        name = el('input', { type: 'text', maxLength: 40, value: '', placeholder: gold ? 'My gold box' : 'My design', ariaLabel: 'Name' }),
+        use = (c, w) =>
+          gold
+            ? dye(c, w)
+            : wear(
+                within('gold', () => suitOf(hueBox(c, w))),
+                c,
+              );
+      return [
+        !gold &&
+          sec(
+            'Match',
+            note('Puts the style of your Gold Box on this item.'),
+            btns(btn('Same as my Gold Box', async () => wear(await goldSuit()), { className: 'go' })),
+          ),
+        sec(
+          'Your own colour',
+          gold && note('The diamond and the 1000 stay as they are in the game. Pick a colour for the rest.'),
+          gold &&
+            segs({ all: 'Whole box', middle: 'Only middle', frame: 'Only frame' }, where2, (v) => {
+              where2 = v;
+              JSON.stringify(B0) === dyed ? dye(hue2, v) : gUI();
+            }),
+          row(
+            'Colour',
+            el('input', {
+              type: 'color',
+              value: hue2,
+              ariaLabel: 'Your own colour',
+              onchange: (e) => use(e.target.value, gold ? where2 : 'all'),
+            }),
+            btn('Use this colour', () => use(hue2, gold ? where2 : 'all')),
+          ),
+        ),
+        gold &&
+          sec(
+            'Use on everything',
+            note(
+              'Gives the drop zones, parachutes, flags, turrets and hulls the style of this box. Items you changed yourself stay as they are.',
+            ),
+            btns(
+              btn(
+                'Match everything to this box',
+                async () => {
+                  const left = await dressAll(await goldSuit());
+                  gUI();
+                  gMsg(left.length ? `Done. These keep your own design: ${left.join(', ')}.` : 'Done. Everything now matches this box.');
+                },
+                { className: 'go' },
+              ),
+              suit &&
+                btn('Everything else back to standard', async () => {
+                  await dressAll(null);
+                  gUI();
+                  gMsg('The other items have their standard look again.');
+                }),
+            ),
+          ),
+        sec(
+          'Start again',
+          btns(
+            btn(spreading() && gold ? 'Clear edges and corners' : 'Clear this part', () =>
+              doIt(() =>
+                aims().forEach((i) => {
+                  B0[i[0]][+i.slice(1)] = freshBox()[i[0]][+i.slice(1)];
+                }),
+              ),
+            ),
+            btn(gold ? 'Clear whole box' : 'Clear everything', () =>
+              doIt(() => {
+                B0 = freshBox();
+                layer = null;
+              }),
+            ),
+          ),
+        ),
+        sec(
+          'Save',
+          row('Name', name),
+          btns(
+            btn(
+              'Save',
+              () => {
+                l.unshift({ name: name.value.trim() || tr(name.placeholder), d: packUp() });
+                if (stow(l)) {
+                  gUI();
+                  gMsg('Saved in this browser.');
+                } else gMsg('This browser has no room left. Use “Save to a file”.', 1);
+              },
+              { className: 'go' },
+            ),
+            btn('Save to a file', () =>
+              save(new Blob([JSON.stringify(packUp())], { type: 'application/json' }), fileName() + '-design.json'),
+            ),
+            btn('Open a file', () => E('gJson').click()),
+          ),
+        ),
+        sec(
+          'Saved designs',
+          !l.some(fits) && note('Nothing saved yet.'),
+          ...l.map(
+            (d, i) =>
+              fits(d) &&
+              el(
+                'div',
+                { className: 'lay' },
+                btn(d.name, () => unpack(d.d), { translate: false }),
+                btn(
+                  'Delete',
+                  () => {
+                    l.splice(i, 1);
+                    stow(l);
+                    gUI();
+                  },
+                  { ariaLabel: 'Delete ' + d.name },
+                ),
+              ),
+          ),
+        ),
+      ];
+    },
+  };
+  let openAdd = 'shape';
+  const wear = async (st, c) => {
+    if (c) hue2 = c;
+    await ready(usedIn(JSON.stringify(st)));
+    const b = dress(M, st);
+    if (JSON.stringify(b.s) === JSON.stringify(freshBox().s)) return gMsg('This item has no colours to match.');
+    if (M.tank) b.paint = garage.paint;
+    if (B0.z) b.z = copy(B0.z);
+    doIt(() => {
+      B0 = b;
+      layer = null;
+    });
+  };
+  const fileName = () =>
+    M === GOLD
+      ? 'gold-box'
+      : M.whole === 'b'
+        ? 'box-' + M.name
+        : M.tank || M.whole
+          ? `${M.name} ${M.ver}`.replace(' Standard', '').replace(/,/g, '').toLowerCase().replace(/ /g, '-')
+          : {
+              zone: 'drop-zone-' + room.slice(2),
+              flag: 'flag-' + room.slice(2),
+              para: room === 'x/para' ? 'parachute' : 'parachute-inside',
+              tree: 'tree',
+            }[M.flat];
+  const twin = () => {
+    const l = pickedLayer();
+    if (!l) return;
+    const n = { ...copy(l), id: newLayer('x').id, x: l.x + 3, y: l.y + 3 };
+    doIt(() => {
+      (M === GOLD ? sel3.map(get) : hosts()).forEach((s) => s.L.push(copy(n)));
+      layer = n.id;
+    });
+  };
+  const copying = () => {
+    if (spreading() || M.flat) return null;
+    if (M.tank || M.whole)
+      return sec(
+        'Copy this part',
+        btns(
+          btn('To all parts', () => {
+            const s = one();
+            doIt(() =>
+              B0.s.forEach((q) => {
+                q.p = copy(s.p);
+                q.adj = copy(s.adj);
+                q.fx = copy(s.fx);
+              }),
+            );
+          }),
+        ),
+      );
+    const k = kind(),
+      s = one(),
+      rest = (f) =>
+        doIt(() => {
+          B0[k].forEach((_, i) => {
+            if (f(i)) B0[k][i] = copy(s);
+          });
+        }),
+      n = k === 's' ? 'sides' : k === 'e' ? 'edges' : 'corners';
+    return sec(
+      'Copy this ' + (k === 's' ? 'side' : k === 'e' ? 'edge' : 'corner'),
+      btns(
+        btn('To all ' + n, () => rest(() => true)),
+        k === 's' && btn('To the 4 upright sides', () => rest((i) => i < 4)),
+        k === 's' && +sel3[0][1] < 6 && btn('To the opposite side', () => rest((i) => i === (+sel3[0][1] ^ 1))),
+      ),
+    );
+  };
+  function cutBack(l) {
+    const src = PIX[l.img];
+    if (!src) return;
+    const c = mk(src.width, src.height),
+      x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(src, 0, 0);
+    const W = c.width,
+      H = c.height,
+      d = x.getImageData(0, 0, W, H),
+      a = d.data,
+      seen = new Uint8Array(W * H),
+      st = [];
+    for (let i = 0; i < W; i++) st.push(i, (H - 1) * W + i);
+    for (let j = 0; j < H; j++) st.push(j * W, j * W + W - 1);
+    const r = [a[0], a[1], a[2]];
+    let n = 0;
+    while (st.length) {
+      const p = st.pop();
+      if (seen[p]) continue;
+      seen[p] = 1;
+      const q = p * 4,
+        e = Math.hypot(a[q] - r[0], a[q + 1] - r[1], a[q + 2] - r[2]);
+      if (a[q + 3] > 8 && e > 60) continue;
+      a[q + 3] = e > 40 ? (a[q + 3] * (e - 40)) / 20 : 0;
+      n++;
+      const X = p % W;
+      if (X) st.push(p - 1);
+      if (X < W - 1) st.push(p + 1);
+      if (p >= W) st.push(p - W);
+      if (p < W * (H - 1)) st.push(p + W);
+    }
+    x.putImageData(d, 0, 0);
+    if (n < 20) return gMsg('No plain background found in this picture.', 1);
+    const id = 'i' + Date.now().toString(36) + 'c';
+    PIX[id] = c;
+    doIt(() =>
+      sameLayers().forEach((q) => {
+        q.img = id;
+      }),
+    );
+    gMsg('Background removed.');
+  }
+  /* one colour on the box, always with the game's own diamond and 1000 */
+  let hue2 = '#d3172e',
+    where2 = 'all',
+    dyed = '';
+  const hueBox = (c, w) => {
+    const o = goldFresh(),
+      metal = () => ({ ...surf('polished-gold'), c: [c, light(c, 0.22), dark(c, 0.5), light(c, 0.4)], sc: 60 });
+    if (w !== 'frame')
+      o.s.forEach((s, i) => {
+        s.p = { ...surf('round'), c: [light(c, 0.1), dark(c, 0.3), '#ffffff', '#ffffff'], sc: 105 };
+        s.sz = 97;
+        if (i < 4) s.L.push(newLayer('icon', { id: 'prize', name: iconName('prize'), ic: 'prize', w: 42, h: 42, gl: 22, gc: '#1a0f02' }));
+      });
+    if (w !== 'middle') {
+      o.s.forEach((s) => {
+        s.b = metal();
+        s.sz = 97;
+        s.bw = 1.5;
+        s.bc = '#f7cf55';
+        s.bs = 'metal';
+      });
+      [...o.e, ...o.c].forEach((q) => {
+        q.p = metal();
+      });
+    }
+    return o;
+  };
+  const dye = (c, w) => {
+    hue2 = c;
+    where2 = w;
+    doIt(() => {
+      B0 = hueBox(c, w);
+      dyed = JSON.stringify(B0);
+      layer = null;
+    });
+  };
+  /* the style of the Gold Box for the other items. A box from the game gives its own colours and the picture of its front */
+  async function goldSuit() {
+    const st = within('gold', () => suitOf(B0)),
+      d = designOf('gold');
+    if (!d) return st;
+    const c = compose('gold', 512),
+      x = c.getContext('2d', { willReadFrequently: true }),
+      flat3 = hashOf('gold') === GAME.mb,
+      tone = (...q) => {
+        const a = x.getImageData(...q.map((v) => v * 2)).data,
+          l = [];
+        for (let i = 0; i < a.length; i += 16) l.push([a[i], a[i + 1], a[i + 2]]);
+        l.sort((p, q) => p[0] + p[1] + p[2] - q[0] - q[1] - q[2]);
+        const m = l.slice((l.length * 0.35) | 0, (l.length * 0.75) | 0);
+        return hex([0, 1, 2].map((k) => m.reduce((s, q) => s + q[k], 0) / m.length));
+      };
+    const plain = roomBox('gold'),
+      own = (k) => !['keep', 'clean'].includes(plain[k][0].p.t),
+      a = flat3 ? tone(16, 80, 43, 43) : tone(20, 20, 216, 216),
+      b = flat3 ? tone(16, 67, 43, 5) : dark(a, 0.35),
+      metal = (q) => ({ ...surf('polished-gold'), c: [q, light(q, 0.22), dark(q, 0.5), light(q, 0.4)], sc: 60 });
+    if (!own('s')) {
+      st.p = { ...surf('grad'), c: [light(a, 0.12), dark(a, 0.28), '#ffffff', '#ffffff'] };
+      if (flat3 && !st.L.length) {
+        const h = mk(256),
+          y = h.getContext('2d');
+        y.imageSmoothingQuality = 'high';
+        y.drawImage(compose('gold', 1024), 14 * 4, 78.5 * 4, 47 * 4, 47 * 4, 0, 0, 256, 256);
+        const id = 'look' + Date.now().toString(36);
+        PIX[id] = h;
+        st.L = [newLayer('pic', { id: 'front', name: 'Picture', img: id, w: 40, h: 40, cutout: 'rounded' })];
+      }
+    }
+    if (!own('e')) st.e = metal(b);
+    if (['keep', 'clean'].includes(plain.s[0].b.t)) st.b = metal(b);
+    return st;
+  }
+  const shelf = () => {
+      try {
+        return JSON.parse(localStorage.getItem('gold-box-designs') || '[]');
+      } catch {
+        return [];
+      }
+    },
+    stow = (l) => {
+      try {
+        localStorage.setItem('gold-box-designs', JSON.stringify(l));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+  const packUp = () => {
+    const j = JSON.stringify(B0);
+    return {
+      app: 'gold-box',
+      v: 1,
+      ...(M !== GOLD && { model: M.geo }),
+      box: copy(B0),
+      pics: Object.fromEntries(
+        Object.entries(PIX)
+          .filter(([k]) => j.includes(`"${k}"`))
+          .map(([k, c]) => [k, c.toDataURL('image/webp', 0.92)]),
+      ),
+    };
+  };
+  const fill2 = (a, b) => {
+    const o = Array.isArray(a) ? [...a] : { ...a };
+    for (const k in a)
+      if (b && k in b)
+        o[k] =
+          a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])
+            ? fill2(a[k], b[k])
+            : typeof a[k] === typeof b[k] || a[k] === null
+              ? b[k]
+              : a[k];
+    return o;
+  };
+  const ZRANGE = {
+    ms: [20, 190],
+    mt: [-180, 180],
+    mx: [-50, 50],
+    my: [-50, 50],
+    mo: [5, 100],
+    rs: [40, 120],
+    rt: [-180, 180],
+    rw: [3, 36],
+    ro: [5, 100],
+    po: [0, 100],
+    worn: [0, 100],
+    gl: [0, 100],
+    op: [10, 100],
+    size: [60, 180],
+    speed: [5, 100],
+    wait: [10, 120],
+  };
+  const tidyZ = (d, b) => {
+    const n = fill2(d, b),
+      ok = (k, l) => {
+        if (!l.includes(n[k])) n[k] = d[k];
+      };
+    for (const [k, [a, z]] of Object.entries(ZRANGE)) n[k] = Number.isFinite(n[k]) ? clamp(n[k], a, z) : d[k];
+    for (const k of ['pc', 'gc', 'bc']) if (!/^#[0-9a-f]{6}$/i.test(n[k])) n[k] = d[k];
+    ok('mid', ['keep', 'none', 'other', 'text', 'pic']);
+    ok('ring', ['keep', 'none', 'other']);
+    ok('shape', Object.keys(RINGS));
+    ok('plate', Object.keys(ZPLATE));
+    ok('move', ['still', 'turn', 'pulse', 'blink']);
+    ok('beam', ['never', 'drop', 'always']);
+    ok('sign', [...ZONES, ...Object.keys(SHAPES).map((k) => 'shape:' + k), ...PICS.map((k) => 'icon:' + k)]);
+    n.txt = n.txt.slice(0, 12);
+    if (n.mid === 'pic' && !PIX[n.img]) n.mid = 'keep';
+    return n;
+  };
+  const tidy = (box) => {
+    const n = freshBox();
+    for (const k of ['s', 'e', 'c'])
+      n[k] = n[k].map((a, i) => {
+        const o = fill2(a, box[k]?.[i]);
+        for (const q of ['p', 'b'])
+          if (o[q] && !['keep', 'clean', 'plain', 'grad', 'round', 'img'].includes(o[q].t) && !TX[o[q].t]) o[q] = surf();
+        return o;
+      });
+    n.s.forEach((s) => {
+      s.L = s.L.filter(
+        (l) =>
+          ['shape', 'icon', 'text', 'pic', 'draw'].includes(l.k) && (l.k !== 'shape' || SHAPES[l.sh2]) && (l.k !== 'icon' || ICON[l.ic]),
+      );
+    });
+    if (n.z) n.z = tidyZ(n.z, box.z);
+    if (M.tank) n.paint = TX[box.paint] ? box.paint : garage.paint;
+    return n;
+  }; // keeps only what this editor knows
+  async function unpack(d) {
+    try {
+      if (d?.app !== 'gold-box') throw 0;
+      for (const [k, u] of Object.entries(d.pics ?? {})) {
+        if (!/^data:image\//.test(u)) throw 0;
+        const i = await load(u),
+          c = mk(i.width, i.height);
+        c.getContext('2d').drawImage(i, 0, 0);
+        PIX[k] = c;
+      }
+      await ready(usedIn(JSON.stringify(d.box)));
+      if (d.model && d.model !== M.geo) return gMsg('That design belongs to another item.', 1);
+      if (!d.model && M !== GOLD) return wear(suitOf(within('gold', () => tidy(d.box))));
+      const n = tidy(d.box);
+      const old = B0;
+      B0 = n;
+      try {
+        buildAtlas();
+      } catch (e) {
+        B0 = old;
+        throw e;
+      }
+      layer = null;
+      step2();
+      gUI();
+      paint3();
+      gMsg('Design opened.');
+    } catch {
+      gMsg('That file is not a design from this page.', 1);
+    }
+  }
+
+  /* ---------- drop zones: the sign in the middle, the frame, the ground plate and what the zone does in the battle ---------- */
+  const ZONE0 = (id) => ({
+    mid: 'keep',
+    sign: id === 'z/repair' ? 'z/crystals' : 'z/repair',
+    txt: '1000',
+    img: '',
+    ms: 100,
+    mt: 0,
+    mx: 0,
+    my: 0,
+    mo: 100,
+    ring: 'keep',
+    shape: 'ring',
+    rs: 100,
+    rt: 0,
+    rw: 14,
+    ro: 100,
+    plate: 'round',
+    pc: '#15181b',
+    po: 0,
+    worn: 45,
+    gl: 0,
+    gc: '#ffcf3f',
+    op: 100,
+    size: 100,
+    move: 'still',
+    speed: 40,
+    beam: id === 'z/gold' ? 'drop' : 'never',
+    bc: '#ffcf3f',
+    wait: id === 'z/gold' ? 45 : 20,
+  });
+  const RINGS = {
+    ring: 'Ring',
+    broken: 'Broken ring',
+    double: 'Double ring',
+    dashes: 'Dashes',
+    square: 'Square',
+    soft: 'Rounded square',
+    corners: 'Corners',
+    hexa: 'Hexagon',
+    octa: 'Octagon',
+    diamond: 'Diamond',
+    target: 'Target',
+    gear: 'Gear',
+    'g/gold': 'Gold Box frame',
+    'g/repair': 'Supply frame',
+  };
+  const ZSIGN = {},
+    ZPLATE = { round: 'Round', square: 'Square', soft: 'Rounded', hexa: 'Hexagon' };
+  async function zoneSigns() {
+    await document.fonts?.load('700 100px "Barlow Condensed"').catch(() => {}); // the signs and frames of all six zones, cut out once
+    await Promise.all(
+      ZONES.map(async (id) => {
+        if (ZSIGN[id]) return;
+        const im = await gameImg(GAME.mine[FLAT[id][1]]),
+          W = im.width,
+          H = im.height,
+          c = mk(W, H),
+          x = c.getContext('2d', { willReadFrequently: true });
+        x.drawImage(im, 0, 0);
+        const d = x.getImageData(0, 0, W, H),
+          out = [0, 1].map(() => new ImageData(W, H)),
+          sum = [
+            [0, 0, 0, 0],
+            [0, 0, 0, 0],
+          ];
+        for (let i = 0; i < W * H; i++) {
+          const j = i * 4,
+            q = SPLIT.zone.f(i % W, (i / W) | 0, 0, 0, 0, W, H, id),
+            a = d.data[j + 3];
+          out[q].data.set(d.data.subarray(j, j + 4), j);
+          for (let k = 0; k < 3; k++) sum[q][k] += d.data[j + k] * a;
+          sum[q][3] += a;
+        }
+        ZSIGN[id] = out.map((o, q) => {
+          const e = mk(W, H);
+          e.getContext('2d').putImageData(o, 0, 0);
+          return { c: e, col: hex(sum[q].slice(0, 3).map((v) => v / Math.max(1, sum[q][3]))) };
+        });
+      }),
+    );
+  }
+  function ringAt(x, k, w, col) {
+    // a frame drawn with one brush, about 105 units from the middle
+    const R0 = 96,
+      arc = (a, b, r = R0) => {
+        x.beginPath();
+        x.arc(0, 0, r, a, b);
+        x.stroke();
+      },
+      poly = (n, turn = 0) => {
+        x.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = turn + (i / n) * Math.PI * 2;
+          x.lineTo(Math.cos(a) * R0 * 1.06, Math.sin(a) * R0 * 1.06);
+        }
+        x.closePath();
+        x.stroke();
+      },
+      H = Math.PI / 2;
+    x.strokeStyle = x.fillStyle = col;
+    x.lineWidth = w;
+    x.lineJoin = 'miter';
+    x.lineCap = 'butt';
+    if (k === 'ring') arc(0, 7);
+    else if (k === 'broken') for (let i = 0; i < 4; i++) arc(i * H + 0.16, (i + 1) * H - 0.16);
+    else if (k === 'double') {
+      arc(0, 7);
+      x.lineWidth = w * 0.45;
+      arc(0, 7, R0 - w * 1.25);
+    } else if (k === 'dashes') for (let i = 0; i < 16; i++) arc((i * H) / 4 + 0.07, ((i + 1) * H) / 4 - 0.07);
+    else if (k === 'square') x.strokeRect(-92, -92, 184, 184);
+    else if (k === 'soft') {
+      x.beginPath();
+      x.roundRect(-94, -94, 188, 188, 40);
+      x.stroke();
+    } else if (k === 'corners')
+      for (let i = 0; i < 4; i++) {
+        x.save();
+        x.rotate(i * H);
+        x.beginPath();
+        x.moveTo(-94, -42);
+        x.lineTo(-94, -94);
+        x.lineTo(-42, -94);
+        x.stroke();
+        x.restore();
+      }
+    else if (k === 'hexa') poly(6);
+    else if (k === 'octa') poly(8, Math.PI / 8);
+    else if (k === 'diamond') {
+      x.beginPath();
+      x.moveTo(0, -112);
+      x.lineTo(112, 0);
+      x.lineTo(0, 112);
+      x.lineTo(-112, 0);
+      x.closePath();
+      x.stroke();
+    } else if (k === 'target') {
+      arc(0, 7, R0 - 6);
+      for (let i = 0; i < 4; i++) {
+        x.save();
+        x.rotate(i * H);
+        x.fillRect(-w / 2, -116, w, 46);
+        x.restore();
+      }
+    } else if (k === 'gear') {
+      arc(0, 7, R0 - 8);
+      for (let i = 0; i < 12; i++) {
+        x.save();
+        x.rotate((i * H) / 3);
+        x.fillRect(-10, -R0 - 12, 20, 18);
+        x.restore();
+      }
+    }
+  }
+  let wornPic = null;
+  const wornOf = () =>
+    (wornPic ??= (() => {
+      const c = mk(512),
+        x = c.getContext('2d');
+      let s = 7;
+      const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      x.lineCap = 'round';
+      for (let i = 0; i < 420; i++) {
+        const a = r() < 0.5 ? 0.5 : 2.2,
+          X = r() * 512,
+          Y = r() * 512,
+          l = 4 + r() * 46;
+        x.strokeStyle = `rgba(0,0,0,${0.12 + r() * 0.55})`;
+        x.lineWidth = 0.6 + r() * 2.6;
+        x.beginPath();
+        x.moveTo(X, Y);
+        x.lineTo(X + Math.cos(a + r() * 0.4) * l, Y + Math.sin(a + r() * 0.4) * l);
+        x.stroke();
+      }
+      for (let i = 0; i < 900; i++) {
+        x.fillStyle = `rgba(0,0,0,${0.3 + r() * 0.7})`;
+        x.beginPath();
+        x.arc(r() * 512, r() * 512, 0.5 + r() ** 3 * 6, 0, 7);
+        x.fill();
+      }
+      return c;
+    })()); // scratches and chips that eat into fresh paint
+  function agePaint(c, k) {
+    const x = c.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    if (!k) return c;
+    x.globalCompositeOperation = 'source-atop';
+    let s = 11;
+    const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 70; i++) {
+      x.fillStyle = r() < 0.5 ? `rgba(255,255,255,${(0.09 * k) / 60})` : `rgba(0,0,0,${(0.1 * k) / 60})`;
+      x.save();
+      x.translate(r() * 1024, r() * 1024);
+      x.rotate(r() * 3);
+      x.fillRect(-90 - r() * 90, -16, 180 + r() * 180, 14 + r() * 40);
+      x.restore();
+    }
+    x.globalCompositeOperation = 'destination-out';
+    x.globalAlpha = Math.min(1, k / 70);
+    x.drawImage(wornOf(), 0, 0, 1024, 1024);
+    x.globalAlpha = 1;
+    x.globalCompositeOperation = 'source-over';
+    return c;
+  }
+  const greyPic = (c) => {
+    const o = mk(c.width),
+      x = o.getContext('2d');
+    x.drawImage(c, 0, 0);
+    x.globalCompositeOperation = 'saturation';
+    x.fillStyle = '#808080';
+    x.fillRect(0, 0, o.width, o.width);
+    x.globalCompositeOperation = 'destination-in';
+    x.drawImage(c, 0, 0);
+    return o;
+  };
+  function zoneBase() {
+    // the picture under your colours: the game's own one, or your sign and frame
+    const z = B0.z,
+      o = (M.orig ??= { pic: M.pic, lm: M.lm, cuts: M.cuts }),
+      id = M.id,
+      k = JSON.stringify([
+        z.mid,
+        z.mid === 'other' && z.sign,
+        z.mid === 'text' && z.txt,
+        z.mid === 'pic' && z.img,
+        z.ms,
+        z.mt,
+        z.mx,
+        z.my,
+        z.ring,
+        z.ring === 'other' && [z.shape, z.rw],
+        z.rs,
+        z.rt,
+        (z.mid === 'other' || z.mid === 'text' || z.ring === 'other') && z.worn,
+      ]);
+    if (M.zk === k) return;
+    M.zk = k;
+    cache = {};
+    if (z.mid === 'keep' && z.ring === 'keep' && z.ms === 100 && z.rs === 100 && !z.mt && !z.mx && !z.my && !z.rt) {
+      M.pics = M.marks = null;
+      M.pic = o.pic;
+      M.lm = o.lm;
+      M.cuts = o.cuts;
+      return;
+    }
+    const own = ZSIGN[id],
+      make = (f) => {
+        const c = mk(1024),
+          x = c.getContext('2d');
+        x.imageSmoothingQuality = 'high';
+        x.scale(4, 4);
+        x.translate(128, 128);
+        return f(x, c) ?? c;
+      },
+      split = (q, src) => {
+        const c = mk(1024),
+          x = c.getContext('2d');
+        x.drawImage(src, 0, 0);
+        x.globalCompositeOperation = 'destination-in';
+        x.drawImage(o.cuts[q].c, 0, 0);
+        return c;
+      };
+    const mid = (grey) =>
+      make((x, c) => {
+        if (z.mid === 'none') return;
+        x.translate(z.mx * 1.28, z.my * 1.28);
+        x.rotate((z.mt * Math.PI) / 180);
+        x.scale(z.ms / 100, z.ms / 100);
+        const col = grey ? '#7c7c7c' : own[0].col;
+        if (z.mid === 'keep') {
+          x.drawImage(split(0, grey ? o.lm : o.pic), -128, -128, 256, 256);
+          return;
+        }
+        if (z.mid === 'pic') {
+          const p = PIX[z.img];
+          if (p) {
+            const s = 124 / Math.max(p.width, p.height);
+            x.drawImage(p, (-p.width * s) / 2, (-p.height * s) / 2, p.width * s, p.height * s);
+          }
+          return grey ? greyPic(c) : c;
+        }
+        if (z.mid === 'text') {
+          x.font = '700 100px Barlow Condensed,Bahnschrift,"Arial Narrow",sans-serif';
+          const w = x.measureText(z.txt || ' ').width,
+            s = Math.min(1.25, 142 / w);
+          x.scale(s, s);
+          x.fillStyle = col;
+          x.textAlign = 'center';
+          x.textBaseline = 'middle';
+          x.fillText(z.txt, 0, 6);
+          return agePaint(c, z.worn);
+        }
+        if (ZSIGN[z.sign]) {
+          x.drawImage(ZSIGN[z.sign][0].c, -128, -128, 256, 256);
+          return grey ? greyPic(c) : c;
+        }
+        const [a, n] = z.sign.split(':');
+        x.scale(62, 62);
+        if (a === 'icon' && ICON[n]) {
+          ICON[n](x, own[0].col);
+          agePaint(c, z.worn);
+          return grey ? greyPic(c) : c;
+        }
+        x.fillStyle = col;
+        x.fill((SHAPES[n] ?? SHAPES.star5)[1](), 'evenodd');
+        return agePaint(c, z.worn);
+      });
+    const ring = (grey) =>
+      make((x, c) => {
+        if (z.ring === 'none') return;
+        x.rotate((z.rt * Math.PI) / 180);
+        x.scale(z.rs / 100, z.rs / 100);
+        if (z.ring === 'keep') {
+          x.drawImage(split(1, grey ? o.lm : o.pic), -128, -128, 256, 256);
+          return;
+        }
+        const g = z.shape.startsWith('g/') && ZSIGN['z/' + z.shape.slice(2)];
+        if (g) {
+          x.drawImage(g[1].c, -128, -128, 256, 256);
+          return grey ? greyPic(c) : c;
+        }
+        ringAt(x, z.shape, z.rw, grey ? '#7c7c7c' : own[1].col);
+        return agePaint(c, z.worn);
+      });
+    M.pics = [mid(), ring()];
+    M.lms = [mid(true), ring(true)];
+    const all = mk(1024);
+    all.getContext('2d').fillRect(0, 0, 1024, 1024);
+    M.cuts = [0, 1].map(() => ({ c: all, x0: 0, y0: 0, w: 256, h: 256 }));
+    M.pic = M.pics[0];
+    M.lm = M.lms[0];
+    const reach = (74 * z.ms) / 100;
+    M.marks = [0, 1].map((q) => {
+      const c = mk(1024),
+        x = c.getContext('2d');
+      if (q) {
+        x.fillRect(0, 0, 1024, 1024);
+        x.globalCompositeOperation = 'destination-out';
+      }
+      if (z.mid !== 'none') {
+        x.beginPath();
+        x.arc(512 + z.mx * 5.12, 512 + z.my * 5.12, reach * 4, 0, 7);
+        x.fill();
+      }
+      return c;
+    });
+  }
+  const plateAt = (x, k) => {
+    x.beginPath();
+    if (k === 'square') x.rect(-122, -122, 244, 244);
+    else if (k === 'soft') x.roundRect(-120, -120, 240, 240, 44);
+    else if (k === 'hexa') for (let i = 0; i < 6; i++) x.lineTo(Math.cos((i * Math.PI) / 3) * 122, Math.sin((i * Math.PI) / 3) * 122);
+    else x.arc(0, 0, 120, 0, 7);
+    x.fill();
+  };
+  function zoneMix(parts) {
+    // plate, frame and sign on top of each other; parts = the finished sign and frame
+    const z = B0.z,
+      c = mk(1024),
+      x = c.getContext('2d');
+    if (z.po) {
+      x.save();
+      x.scale(4, 4);
+      x.translate(128, 128);
+      x.fillStyle = z.pc;
+      x.globalAlpha = z.po / 100;
+      plateAt(x, z.plate);
+      x.restore();
+    }
+    for (const q of [1, 0]) {
+      if (q ? z.ring === 'none' : z.mid === 'none') continue;
+      const put = () => {
+        x.globalAlpha = (q ? z.ro : z.mo) / 100;
+        x.drawImage(parts[q], 0, 0);
+      };
+      if (z.gl) {
+        x.shadowColor = z.gc;
+        x.shadowBlur = z.gl * 0.9;
+        put();
+        if (z.gl > 50) put();
+        x.shadowColor = 'transparent';
+        x.shadowBlur = 0;
+      }
+      put();
+    }
+    x.globalAlpha = 1;
+    if (z.op === 100) return c;
+    const o = mk(1024),
+      y = o.getContext('2d');
+    y.globalAlpha = z.op / 100;
+    y.drawImage(c, 0, 0);
+    return o;
+  }
+  const zoneTiles = (list, now, set) =>
+    el(
+      'div',
+      { className: 'pick six tiles' },
+      list.map(([k, n, f]) => {
+        const c = mk(96),
+          x = c.getContext('2d');
+        x.translate(48, 48);
+        f(x);
+        const b = el('button', { title: n, ariaLabel: n, onclick: () => set(k) }, c);
+        b.setAttribute('aria-pressed', k === now);
+        return b;
+      }),
+    );
+  const zoneSet = (o) => doIt(() => Object.assign(B0.z, o)),
+    signName = () => (room === 'z/gold' || room === 'z/crystals' ? 'diamond' : 'sign'),
+    zoneCol = (q) => ({
+      get: () => (B0.s[q].p.t === 'plain' ? B0.s[q].p.c[0] : ZSIGN[room][q].col),
+      set: (v) => {
+        const p = B0.s[q].p;
+        p.t = 'plain';
+        p.c = [v, ...p.c.slice(1)];
+      },
+    });
+  const ZSTYLE = {
+    'No sign': { mid: 'none' },
+    'Only the sign': { ring: 'none', ms: 130 },
+    'Clean ring': { mid: 'none', ring: 'other', shape: 'ring', rw: 10, worn: 0 },
+    Target: { mid: 'other', sign: 'shape:circle', ms: 34, ring: 'other', shape: 'target', rw: 12, move: 'turn' },
+    'Dark plate': { po: 72, pc: '#15181b' },
+    Neon: { gl: 80, worn: 0, ring: 'other', shape: 'soft', rw: 8, move: 'pulse' },
+    'Gear plate': { ring: 'other', shape: 'gear', rw: 16, po: 45, pc: '#23282d', move: 'turn' },
+  };
+  PG.zone = () => {
+    const z = B0.z,
+      m = (k) => ({
+        get: () => z[k],
+        set: (v) => {
+          B0.z[k] = v;
+        },
+      }),
+      num = (n, k, a, b, u, s) => slide(n, m(k), a, b, u, s),
+      sign = signName(),
+      painted = (q) => B0.s[q].p.t !== 'keep',
+      colours = (q, t) =>
+        row(
+          t,
+          col(t, zoneCol(q)),
+          painted(q) &&
+            btn('Original colour', () =>
+              doIt(() => {
+                B0.s[q].p = surf();
+              }),
+            ),
+        );
+    const gameSigns = ZONES.filter((id) => id !== room).map((id) => [
+        id,
+        FLAT[id][0],
+        (x) => x.drawImage(ZSIGN[id][0].c, -78, -78, 156, 156),
+      ]),
+      shapes = Object.entries(SHAPES).map(([k, [n, p]]) => [
+        'shape:' + k,
+        n,
+        (x) => {
+          x.scale(32, 32);
+          x.fillStyle = '#e8a90f';
+          x.fill(p(), 'evenodd');
+        },
+      ]),
+      icons = PICS.filter((k) => k !== 'prize').map((k) => [
+        'icon:' + k,
+        iconName(k),
+        (x) => {
+          x.scale(34, 34);
+          ICON[k](x, '#ffb400');
+        },
+      ]);
+    return [
+      sec(
+        'Sign in the middle',
+        el(
+          'div',
+          { className: 'btns' },
+          btn(
+            z.mid === 'none' ? `Bring the ${sign} back` : `Remove the ${sign}`,
+            () => zoneSet({ mid: z.mid === 'none' ? 'keep' : 'none' }),
+            { id: 'zNone', className: z.mid === 'none' ? '' : 'go' },
+          ),
+        ),
+        segs({ keep: 'Original', none: 'None', other: 'Sign', text: 'Text', pic: 'Picture' }, z.mid, (v) => {
+          if (v === 'pic')
+            return askPic(async (f) => {
+              const id = await keepPic(f);
+              zoneSet({ mid: 'pic', img: id });
+            });
+          zoneSet({ mid: v });
+        }),
+        z.mid === 'other' && zoneTiles([...gameSigns, ...shapes, ...icons], z.sign, (k) => zoneSet({ sign: k })),
+        z.mid === 'text' &&
+          row(
+            'Text',
+            el('input', {
+              type: 'text',
+              maxLength: 12,
+              value: z.txt,
+              ariaLabel: 'Text in the middle',
+              oninput: (e) => {
+                live = true;
+                B0.z.txt = e.target.value;
+                paint3();
+              },
+              onchange: () => {
+                live = false;
+                step2();
+                paint3();
+              },
+            }),
+          ),
+        z.mid !== 'none' && [
+          z.mid !== 'pic' && colours(0, 'Colour'),
+          num('Size', 'ms', 20, 190, '%'),
+          num('Turn', 'mt', -180, 180, '°'),
+          num('Left / right', 'mx', -50, 50),
+          num('Up / down', 'my', -50, 50),
+          num('Strength', 'mo', 5, 100, '%'),
+        ],
+      ),
+      sec(
+        'Frame',
+        segs({ keep: 'Original', none: 'None', other: 'Other frame' }, z.ring, (v) => zoneSet({ ring: v })),
+        z.ring === 'other' &&
+          zoneTiles(
+            Object.entries(RINGS).map(([k, n]) => [
+              k,
+              n,
+              (x) => {
+                const g = k.startsWith('g/') && ZSIGN['z/' + k.slice(2)];
+                x.scale(0.38, 0.38);
+                g ? x.drawImage(g[1].c, -120, -120, 240, 240) : ringAt(x, k, 16, '#e8a90f');
+              },
+            ]),
+            z.shape,
+            (k) => zoneSet({ shape: k }),
+          ),
+        z.ring !== 'none' && [
+          colours(1, 'Colour'),
+          z.ring === 'other' && !z.shape.startsWith('g/') && num('Thickness', 'rw', 3, 36),
+          num('Size', 'rs', 40, 120, '%'),
+          num('Turn', 'rt', -180, 180, '°'),
+          num('Strength', 'ro', 5, 100, '%'),
+        ],
+      ),
+      sec(
+        'Look',
+        drop('Plate below', m('plate'), ZPLATE),
+        row(
+          'Plate',
+          el('input', {
+            type: 'range',
+            min: 0,
+            max: 100,
+            value: z.po,
+            ariaLabel: 'Plate strength',
+            oninput: (e) => {
+              live = true;
+              B0.z.po = +e.target.value;
+              paint3();
+            },
+            onchange: () => {
+              live = false;
+              step2();
+              paint3();
+            },
+          }),
+          col('Plate colour', m('pc')),
+        ),
+        row(
+          'Glow',
+          el('input', {
+            type: 'range',
+            min: 0,
+            max: 100,
+            value: z.gl,
+            ariaLabel: 'Glow',
+            oninput: (e) => {
+              live = true;
+              B0.z.gl = +e.target.value;
+              paint3();
+            },
+            onchange: () => {
+              live = false;
+              step2();
+              paint3();
+            },
+          }),
+          col('Glow colour', m('gc')),
+        ),
+        (z.mid === 'other' || z.mid === 'text' || z.ring === 'other') && num('Worn paint', 'worn', 0, 100),
+        num('Whole zone', 'op', 10, 100, '%'),
+      ),
+      sec(
+        'Quick styles',
+        el(
+          'div',
+          { className: 'btns' },
+          Object.entries(ZSTYLE).map(([n, o]) =>
+            btn(n, () =>
+              doIt(() => {
+                const f = ZONE0(room);
+                B0.z = { ...f, size: z.size, wait: z.wait, ...o };
+              }),
+            ),
+          ),
+        ),
+      ),
+      sec(
+        'In the battle',
+        note('These change how the zone behaves on the Battle page. The picture file you download does not contain them.'),
+        num('Zone size', 'size', 60, 180, '%'),
+        drop('Movement', m('move'), { still: 'Stays still', turn: 'Turns', pulse: 'Pulses', blink: 'Blinks before a drop' }),
+        z.move !== 'still' && num('Speed', 'speed', 5, 100),
+        drop('Light beam', m('beam'), { never: 'Never', drop: 'When a box is coming', always: 'Always' }),
+        z.beam !== 'never' && row('Beam colour', col('Beam colour', m('bc'))),
+        num(room === 'z/gold' ? 'Next Gold Box' : 'Next box', 'wait', 10, 120, ' s'),
+        btns(btn('Try it in the battle', () => go('battle'))),
+      ),
+      sec(
+        'All drop zones',
+        note('Puts this sign, frame and look on the other five zones. Their own colours stay.'),
+        btns(
+          btn(
+            'Use on all 6 drop zones',
+            async () => {
+              const from = copy(B0.z);
+              for (const id of ZONES)
+                if (id !== room) {
+                  await needRoom(id);
+                  within(id, () => {
+                    B0.z = { ...copy(from), wait: B0.z.wait, beam: B0.z.beam, bc: B0.z.bc };
+                    step2();
+                  });
+                }
+              E('gxParts').of = '';
+              gUI();
+              paint3();
+              gMsg('All 6 drop zones have this look now.');
+            },
+            { id: 'zAll' },
+          ),
+          btn('Back to standard', () =>
+            doIt(() => {
+              B0 = freshBox();
+              layer = null;
+            }),
+          ),
+        ),
+      ),
+    ];
+  };
+
+  const TOOLS = { move: 'Select', brush: 'Brush', erase: 'Eraser', pick: 'Pick colour' };
+  function gUI() {
+    wearNow();
+    const k = kind(),
+      all = IDS(k),
+      many2 = sel3.length > 1;
+    let title =
+      M !== GOLD
+        ? many2
+          ? sel3.length === all.length
+            ? 'All parts'
+            : sel3.length + ' parts'
+          : PART[sel3[0]].name
+        : many2
+          ? sel3.length === all.length
+            ? { s: 'All 6 sides', e: 'All 12 edges', c: 'All 8 corners' }[k]
+            : sel3.length + { s: ' sides', e: ' edges', c: ' corners' }[k]
+          : PART[sel3[0]].name;
+    if (!tabs()[gTab]) gTab = 'surface';
+    const sc = E('gxScope'),
+      item = M !== GOLD,
+      only = item
+        ? many2
+          ? 'Only these parts'
+          : 'Only this part'
+        : k === 's'
+          ? ''
+          : many2
+            ? 'Only these ' + (k === 'e' ? 'edges' : 'corners')
+            : 'Only this ' + (k === 'e' ? 'edge' : 'corner');
+    if (gTab === 'zone') title = titleOf(room);
+    sc.hidden = (k === 's' && !item) || PARTS.length < 2 || gTab === 'zone';
+    if (!sc.hidden)
+      sc.replaceChildren(
+        ...[
+          [only, false, 'Changes stay on what you picked'],
+          ['Apply to all', true, item ? 'All parts of this item' : 'All 12 edges and all 8 corners'],
+        ].map(([n, v, t]) => {
+          const b = btn(
+            n,
+            () => {
+              applyAll = v;
+              if (v && (item ? !cleanPart(PART[sel3[0]]) : JSON.stringify(one()) !== untouched[k])) {
+                const w = gWas;
+                doIt(matchAll);
+                if (gWas !== w) allMark = gWas;
+                gUI();
+              } else {
+                gUI();
+                draw3();
+              }
+              gMsg(
+                v
+                  ? item
+                    ? 'Changes go to every part.'
+                    : 'Changes go to all 12 edges and 8 corners.'
+                  : item
+                    ? 'Changes stay on what you picked.'
+                    : 'Changes stay on ' + PART[sel3[0]].name.toLowerCase() + (many2 ? ' and the others you picked.' : '.'),
+              );
+              [...sc.children][+v].focus();
+            },
+            { title: t },
+          );
+          b.setAttribute('aria-pressed', v === applyAll);
+          return b;
+        }),
+      );
+    E('gTitle').textContent = spreading() ? (item ? 'All parts' : 'All edges and corners') : title;
+    E('gHint3').textContent = item
+      ? 'Click a part. Drag to turn, scroll to zoom.'
+      : 'Click any side, edge or corner. Drag to turn, scroll to zoom.';
+    E('gx').classList.toggle('item', item);
+    E('gCap').textContent = many2 || spreading() ? `Showing: ${PART[sel3[0]].name}` : '';
+    E('gHint').textContent =
+      k !== 's'
+        ? 'Change this part with the tools on the left.'
+        : tool === 'move'
+          ? 'Click a layer to move it. Scroll to zoom, Alt+drag to move around.'
+          : tool === 'pick'
+            ? 'Click a colour here or on the 3D model.'
+            : 'Draw here or straight on the 3D model.';
+    E('gxTabs').replaceChildren(
+      ...Object.entries(tabs()).map(([v, n]) => {
+        const b = btn(n, () => {
+          gTab = v;
+          gMsg();
+          gUI();
+          E('gBody').parentElement.scrollTop = 0;
+        });
+        b.setAttribute('aria-pressed', v === gTab);
+        return b;
+      }),
+    );
+    const side = E('gBody').parentElement,
+      y = side.scrollTop;
+    const pre =
+      k === 's'
+        ? null
+        : drop(
+            k === 'e' ? 'Which edge' : 'Which corner',
+            { get: () => (many2 ? (sel3.length === all.length ? 'all' : 'some') : sel3[0]), set: () => {} },
+            {
+              all: 'All of them',
+              ...(many2 && sel3.length < all.length && { some: 'The chosen ones' }),
+              ...Object.fromEntries(all.map((i) => [i, PART[i].name])),
+            },
+          );
+    if (pre)
+      pre.querySelector('select').onchange = (e) => {
+        const v = e.target.value;
+        if (v !== 'some') choose3(v === 'all' ? all : v, false, v !== 'all');
+      };
+    E('gBody').replaceChildren(...[pre, ...PG[gTab]()].filter(Boolean));
+    side.scrollTop = y;
+    E('gxTools').replaceChildren(
+      ...(k === 's'
+        ? [
+            ...Object.entries(TOOLS).map(([v, n]) => {
+              const b = btn(n, () => {
+                tool = v;
+                if (v === 'brush' || v === 'erase') gTab = 'layers';
+                gUI();
+                draw2();
+              });
+              b.setAttribute('aria-pressed', v === tool);
+              return b;
+            }),
+            (() => {
+              const b = btn('Grid', () => {
+                grid = !grid;
+                gUI();
+                draw2();
+              });
+              b.setAttribute('aria-pressed', grid);
+              return b;
+            })(),
+          ]
+        : []),
+      (() => {
+        const b = btn(
+          'Outline',
+          () => {
+            marks = !marks;
+            gUI();
+            draw3();
+          },
+          { title: 'Show which part is chosen on the 3D box' },
+        );
+        b.setAttribute('aria-pressed', marks);
+        return b;
+      })(),
+    );
+    c2.style.cursor = k !== 's' ? 'default' : tool === 'move' ? 'move' : tool === 'pick' ? 'crosshair' : 'none';
+    parts2();
+    bar();
+  }
+  function parts2() {
+    const nav = E('gxParts'),
+      s = IDS('s');
+    if (nav.of !== room) {
+      nav.replaceChildren();
+      nav.of = room;
+      if (M !== GOLD) {
+        strip(nav);
+        if (PARTS.length > 1) nav.append(btn('All parts', () => choose3(s)));
+        s.forEach((i) => {
+          const b = btn('', (e) => choose3(i, e.shiftKey || e.ctrlKey || e.metaKey, true), { title: 'Shift+click picks more than one' });
+          b.dataset.p = i;
+          b.append(mk(108), PART[i].name);
+          nav.append(b);
+        });
+      }
+    }
+    if (M !== GOLD) {
+      nav.querySelectorAll('[data-p]').forEach((b) => b.setAttribute('aria-pressed', sel3.includes(b.dataset.p)));
+      return;
+    }
+    if (!nav.children.length) {
+      nav.append(btn('All 6 sides', () => choose3(s)));
+      s.forEach((i) => {
+        const b = btn('', (e) => choose3(i, e.shiftKey || e.ctrlKey || e.metaKey, true), { title: 'Shift+click picks more than one' });
+        b.dataset.p = i;
+        b.append(mk(108), SIDE[+i[1]]);
+        nav.append(b);
+      });
+      nav.append(
+        btn('Edges of this side', () => choose3(IDS('e').filter((i) => PART[i].sides.includes(+lastSide[1])))),
+        btn('All edges', () => choose3(IDS('e'))),
+        btn('All corners', () => choose3(IDS('c'))),
+      );
+    }
+    const c = nav.children,
+      n = sel3.length,
+      k = kind();
+    c[0].setAttribute('aria-pressed', k === 's' && n === 6);
+    s.forEach((i, j) => c[j + 1].setAttribute('aria-pressed', sel3.includes(i)));
+    const around1 = k === 'e' && n === 4 && sel3.every((i) => PART[i].sides.includes(+lastSide[1]));
+    c[7].setAttribute('aria-pressed', around1);
+    c[7].textContent = `Edges of ${SIDE[+lastSide[1]].toLowerCase()}`;
+    c[8].setAttribute('aria-pressed', k === 'e' && n === 12);
+    c[9].setAttribute('aria-pressed', k === 'c' && n === 8);
+  }
+  function thumbs() {
+    if (M !== GOLD) {
+      for (const b of E('gxParts').querySelectorAll('[data-p]')) {
+        const p = PART[b.dataset.p],
+          h = p && cache[b.dataset.p],
+          c = b.firstChild,
+          key = room + (M.flat ? JSON.stringify(B0) : h?.k + h?.u);
+        if (!p || c.k === key) continue;
+        c.k = key;
+        const v = viewPic(p),
+          x = c.getContext('2d');
+        x.imageSmoothingQuality = 'high';
+        x.clearRect(0, 0, 108, 108);
+        x.fillStyle = '#8b9584';
+        x.fillRect(0, 0, 108, 108);
+        const t = M.flat
+          ? (() => {
+              const q = mk(v.width),
+                y = q.getContext('2d');
+              y.drawImage(v, 0, 0);
+              y.globalCompositeOperation = 'destination-in';
+              y.scale(q.width / 64, q.width / 64);
+              y.translate(32, 32);
+              placeOf(p.i)(y);
+              y.drawImage(maskOf(p).c, 0, 0, 256, 256);
+              return q;
+            })()
+          : v;
+        x.drawImage(t, (v.width * 5) / 64, (v.width * 5) / 64, (v.width * 54) / 64, (v.width * 54) / 64, 0, 0, 108, 108);
+      }
+      return;
+    }
+    for (const b of E('gxParts').querySelectorAll('[data-p]')) {
+      const h = cache[b.dataset.p],
+        c = b.firstChild;
+      if (!h || (c.k === h.k && c.u === h.u)) continue;
+      c.k = h.k;
+      c.u = h.u;
+      const x = c.getContext('2d');
+      x.imageSmoothingQuality = 'high';
+      x.clearRect(0, 0, 108, 108);
+      x.drawImage(h.v, (32 - HALF) * KP, (32 - HALF) * KP, 2 * HALF * KP, 2 * HALF * KP, 0, 0, 108, 108);
+    }
+  }
+
+  /* ---------- Gold Box editor: buttons, keys, files ---------- */
+  E('gUndo').onclick = () => back(gU, gR);
+  E('gRedo').onclick = () => back(gR, gU);
+  E('gSize').onchange = (e) => {
+    $('size').value = e.target.value;
+  };
+  E('gSave').onclick = async () => {
+    const b = E('gSave');
+    b.disabled = true;
+    try {
+      gMsg('Making the files…');
+      await tick();
+      if (M !== GOLD) {
+        const n = fileName();
+        save(zip(await itemFiles(room, '')), n + '.zip');
+        gMsg(`Saved ${n}.zip with the picture and the game files.`);
+        return;
+      }
+      const f = await boxFiles('gold');
+      save(
+        zip([
+          ['gold.png', await bytes(f.png)],
+          ['box.jpg', await bytes(f.jpg)],
+        ]),
+        'gold.zip',
+      );
+      gMsg('Saved gold.zip with the PNG and the game file box.jpg.');
+    } catch (e) {
+      console.error(e);
+      gMsg('The download did not work. Try again.', 1);
+    } finally {
+      b.disabled = false;
+    }
+  };
+  E('gPng').onclick = () => {
+    const m = marks;
+    marks = false;
+    draw3();
+    c3.toBlob((b) => {
+      save(b, fileName() + '-picture.png');
+      gMsg('Saved a picture of what you see now.');
+    });
+    marks = m;
+    draw3();
+  };
+  const picFile = async (f, fn) => {
+    if (!f?.type.startsWith('image/')) return gMsg('Use a PNG, JPG or WebP picture.', 1);
+    const u = URL.createObjectURL(f);
+    try {
+      await fn(u);
+    } catch {
+      gMsg('Could not read that picture.', 1);
+    }
+    URL.revokeObjectURL(u);
+  };
+  E('gImg').onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f && wantPic) picFile(f, wantPic);
+  };
+  const openJson = async (f) => {
+    try {
+      await unpack(JSON.parse(await f.text()));
+    } catch {
+      gMsg('That file is not a design from this page.', 1);
+    }
+  };
+  E('gJson').onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) openJson(f);
+  };
+  const dropIn = (f) =>
+    /\.json$/i.test(f.name)
+      ? openJson(f)
+      : picFile(f, async (u) => {
+          const id = await keepPic(u);
+          if (kind() === 's') {
+            const i = PIX[id],
+              k = 36 / Math.max(i.width, i.height);
+            gTab = 'layers';
+            addL(newLayer('pic', { name: 'Picture', img: id, w: i.width * k, h: i.height * k, cutout: '' }));
+          } else
+            doIt(() => {
+              level();
+              chosen().forEach((s) => {
+                s.p.t = 'img';
+                s.p.img = id;
+              });
+            });
+        });
+  addEventListener(
+    'keydown',
+    (e) => {
+      if (!gOpen) return;
+      e.stopImmediatePropagation();
+      const k = e.key.toLowerCase(),
+        typing = e.target.matches('input[type=text]');
+      if ((e.ctrlKey || e.metaKey) && !typing) {
+        if (k === 'z') {
+          e.preventDefault();
+          e.shiftKey ? back(gR, gU) : back(gU, gR);
+        }
+        if (k === 'y') {
+          e.preventDefault();
+          back(gR, gU);
+        }
+        if (k === 'd') {
+          e.preventDefault();
+          twin();
+        }
+        return;
+      }
+      if (typing || e.target.matches('select,input')) return;
+      const a = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
+      if (e.target === c3 && a) {
+        e.preventDefault();
+        view3.yaw += a[0] * 0.12;
+        view3.pitch = clamp(view3.pitch + a[1] * 0.1, -1.57, 1.57);
+        return draw3();
+      }
+      if (e.target === c3 && (k === '+' || k === '=' || k === '-')) {
+        view3.z = clamp(view3.z * (k === '-' ? 0.9 : 1.1), 0.5, 4);
+        return draw3();
+      }
+      if (page === 'paints') return;
+      const l = pickedLayer();
+      if (l && a && !l.lock) {
+        e.preventDefault();
+        const s = e.shiftKey ? 5 : 0.5;
+        doIt(
+          () =>
+            sameLayers().forEach((q) => {
+              q.x += a[0] * s;
+              q.y += a[1] * s;
+            }),
+          false,
+        );
+      }
+      if (l && (k === 'delete' || k === 'backspace')) {
+        e.preventDefault();
+        doIt(() => {
+          hosts().forEach((s) => {
+            s.L = s.L.filter((q) => q.id !== l.id);
+          });
+          layer = null;
+        });
+      }
+      if (k === 'escape') {
+        layer = null;
+        tool = 'move';
+        gUI();
+        draw2();
+      }
+      if (kind() === 's' && { v: 1, b: 1, e: 1, i: 1 }[k]) {
+        tool = { v: 'move', b: 'brush', e: 'erase', i: 'pick' }[k];
+        if (k === 'b' || k === 'e') gTab = 'layers';
+        gUI();
+        draw2();
+      }
+    },
+    true,
+  );
+  addEventListener(
+    'paste',
+    (e) => {
+      if (!gOpen) return;
+      e.stopImmediatePropagation();
+      if (page === 'paints') return;
+      if (e.clipboardData.files[0]) dropIn(e.clipboardData.files[0]);
+    },
+    true,
+  );
+  addEventListener(
+    'drop',
+    (e) => {
+      if (!gOpen) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      document.body.classList.remove('over');
+      if (e.dataTransfer.files[0] && page !== 'paints') dropIn(e.dataTransfer.files[0]);
+    },
+    true,
+  );
+  addEventListener('resize', () => {
+    draw3();
+    draw2();
+  });
+  /* ---------- pages: the same row of buttons on top everywhere ---------- */
+  const PAGES = {
+      boxes: 'Boxes',
+      gold: 'Gold Box',
+      zones: 'Drop zones',
+      extras: 'Parachute and flags',
+      turrets: 'Turrets',
+      hulls: 'Hulls',
+      paints: 'Paints',
+      items: 'More items',
+      battle: 'Battle',
+    },
+    lastIn = { gold: 'gold', zones: 'z/gold', extras: 'x/para' };
+  let page = 'boxes',
+    goNo = 0;
+  const PICTO = {
+    boxes: '<path d="M3 8l9-5 9 5v8.500l-9 5-9-5zM3 8l9 5 9-5M12 13v8.500"/>',
+    gold: '<rect x="4" y="4" width="16" height="16" rx="3.500"/><path d="M8.500 9.500h7l1.800 2.300L12 17l-5.300-5.200z"/>',
+    zones:
+      '<path d="M4 9V6.500A2.500 2.500 0 0 1 6.500 4H9M15 4h2.500A2.500 2.500 0 0 1 20 6.500V9M20 15v2.500a2.500 2.500 0 0 1-2.500 2.500H15M9 20H6.500A2.500 2.500 0 0 1 4 17.500V15"/><circle cx="12" cy="12" r="2.500"/>',
+    extras:
+      '<path d="M3 11a9 8 0 0 1 18 0c-2-1.500-4-1.500-6 0-2-1.500-4-1.500-6 0-2-1.500-4-1.500-6 0zM3 11l7.500 7M21 11l-7.500 7M9 11l2 7M15 11l-2 7"/><rect x="10" y="18" width="4" height="3.500"/>',
+    turrets: '<path d="M4 10.500h8.500l2 2.500v4H3v-4zM13 12h8.500"/>',
+    hulls: '<path d="M3 9h15l3 4H3zM5 13h14a3 3 0 0 1 0 6H5a3 3 0 0 1 0-6zM6 16h.1M12 16h.1M18 16h.1"/>',
+    paints: '<path d="M4 4h13v6H4zM17 6h3v6h-8v3"/><rect x="10" y="15" width="4" height="6" rx="1"/>',
+    items:
+      '<circle cx="12" cy="13" r="6"/><path d="M12 7V3.500M12 22.500V19M6 13H2.500M21.500 13H18M7.800 8.800L5.500 6.500M18.500 19.500l-2.300-2.300M16.200 8.800l2.300-2.300M5.500 19.500l2.300-2.300"/>',
+    battle: '<circle cx="12" cy="12" r="7.500"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>',
+  };
+  document.querySelectorAll('.nav').forEach((n) => {
+    for (const [k, t] of Object.entries(PAGES)) {
+      const b = el('button', { onclick: () => go(k) });
+      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${PICTO[k]}</svg>`;
+      b.append(el('span', { textContent: t }));
+      b.dataset.page = k;
+      if (k === 'gold') b.id = 'openGx';
+      if (k === 'boxes') b.id = 'gBack';
+      n.append(b);
+    }
+  });
+  const markPage = () => {
+    document.querySelectorAll('.where').forEach((h) => {
+      h.textContent = PAGES[page];
+    });
+    document.querySelectorAll('.nav button').forEach((b) => {
+      b.setAttribute('aria-pressed', b.dataset.page === page);
+      if (b.dataset.page === page && innerWidth < 900) b.parentElement.scrollLeft = b.offsetLeft - 60;
+    });
+  };
+  function show3(v) {
+    gOpen = v;
+    E('gx').hidden = !v;
+    if (v) {
+      E('gSize').value = $('size').value;
+      init3();
+      gUI();
+      pick3();
+      if (!g3d) gMsg('This browser cannot show 3D, but the flat view works.', 1);
+      paint3();
+      needMates();
+    }
+  }
+  function toRoom(id) {
+    if (id === room) return;
+    const r = ROOMS.get(id);
+    if (stroke) penUp();
+    live = false;
+    hover = null;
+    d2 = null;
+    ROOMS.set(room, grab());
+    enter(r);
+    room = id;
+    v2.z = 1;
+    v2.x = v2.y = 0;
+    bar();
+  }
+  async function openRoom(id, as) {
+    const me = ++goNo;
+    if (id !== room && !ROOMS.has(id)) {
+      if (gOpen) gMsg('Loading…');
+      try {
+        await needRoom(id);
+      } catch (e) {
+        console.error(e);
+        gMsg('Could not open that item.', 1);
+        return;
+      }
+      if (me !== goNo) return;
+    } else if (id !== 'gold' && !TX[garage.paint].pic) await ready([garage.paint]);
+    if (me !== goNo) return;
+    toRoom(id);
+    lastIn[areaOf(id)] = id;
+    page = as ?? areaOf(id);
+    hover = null;
+    E('gx').classList.toggle('wear', page === 'paints');
+    E('pn').hidden = page !== 'paints';
+    gMsg();
+    show3(true);
+    markPage();
+  }
+  function go(p) {
+    const was = page;
+    if (p !== 'battle' && was === 'battle') studio.battle.close();
+    if (p === 'boxes') {
+      goNo++;
+      page = p;
+      show3(false);
+      markPage();
+      syncAll();
+      refresh();
+      E('openGx').focus();
+      if (was !== 'boxes' && was !== 'battle' && studio.on()) say('Your Gold Box from the editor is on the Gold box.');
+      return;
+    }
+    if (p === 'battle') {
+      goNo++;
+      page = p;
+      show3(false);
+      markPage();
+      return studio.battle.open();
+    }
+    if (p === 'paints') return openRoom(tankId('t'), p).then(wearNow);
+    return openRoom(
+      p === 'gold' ? goldRoom() : p === 'items' ? tankId('i') : p === 'turrets' ? tankId('t') : p === 'hulls' ? tankId('h') : lastIn[p],
+    );
+  }
+  const goldRoom = () => {
+    const l = lookOf('gold');
+    return l && l.h !== GAME.mb ? `b/${l.id}/0` : 'gold';
+  }; // a pumpkin or an old crate has other parts than the Gold Box
+  async function openBox(id) {
+    const l = LOOK[id];
+    if (l.h === GAME.mb && l.key === 'gold') {
+      if (lookOf('gold')?.id !== id && !(await useLook(id, 'gold'))) return;
+      await openRoom('gold');
+      gMsg('Your own changes stay on top of this box.');
+    } else await openRoom(`b/${id}/0`);
+  }
+  function boxPick(box) {
+    const id = M === GOLD ? lookOf('gold')?.id : M.name,
+      l = LOOK[id],
+      s = fillLooks(el('select', { ariaLabel: 'Box', onchange: (e) => openBox(e.target.value) }), id);
+    if (!l) {
+      s.prepend(new Option('My design', ''));
+      s.value = '';
+    }
+    if (M === GOLD) return box.replaceChildren(s);
+    box.replaceChildren(
+      s,
+      ...(lookOf(l.key)?.id === id
+        ? []
+        : [
+            btn(`Use on the ${NAME[l.key]} box`, async () => {
+              if (await useLook(id, l.key)) {
+                gMsg(`${l.name} is on the ${NAME[l.key]} box.`);
+                pick3();
+              }
+            }),
+          ]),
+    );
+  }
+  function pick3() {
+    if (page === 'paints') return pickTank();
+    const box = E('gxPick'),
+      k = M === GOLD || M.whole === 'b' ? 'b' : M.flat ? '' : room[0];
+    if (!k) return box.replaceChildren();
+    if (k === 'b') return boxPick(box);
+    const all = GAME[k],
+      sel = (n, l, now, f) =>
+        el(
+          'select',
+          {
+            ariaLabel: n,
+            onchange: (e) => {
+              f(e.target.value);
+              studio.keep();
+              openRoom(tankId(k));
+            },
+          },
+          l.map(([v, t]) => el('option', { value: v, textContent: t, selected: String(v) === String(now) })),
+        );
+    const names = sel(
+      k === 't' ? 'Turret' : k === 'h' ? 'Hull' : 'Item',
+      Object.keys(all).map((n) => [n, n]),
+      garage[k],
+      (v) => {
+        const ver = all[garage[k]][garage[k + 'v']][0],
+          i = all[v].findIndex((q) => q[0] === ver);
+        garage[k] = v;
+        garage[k + 'v'] = i < 0 ? (k === 'i' ? 0 : Math.min(3, all[v].length - 1)) : i;
+      },
+    );
+    if (k === 'i') {
+      const now = names.value;
+      names.replaceChildren(
+        ...GAME.ic.map(([g, l]) =>
+          el(
+            'optgroup',
+            { label: g },
+            l.map((n) => new Option(n, n)),
+          ),
+        ),
+      );
+      names.value = now;
+    }
+    box.replaceChildren(
+      ...[
+        names,
+        all[garage[k]].length > 1 &&
+          sel(
+            'Version',
+            all[garage[k]].map((q, i) => [i, q[0]]),
+            garage[k + 'v'],
+            (v) => {
+              garage[k + 'v'] = +v;
+            },
+          ),
+        k !== 'i' &&
+          el(
+            'label',
+            { className: 'check' },
+            el('input', {
+              type: 'checkbox',
+              checked: garage.whole,
+              onchange: (e) => {
+                garage.whole = e.target.checked;
+                studio.keep();
+                needMates();
+                paint3();
+              },
+            }),
+            'Show the whole tank',
+          ),
+      ].filter(Boolean),
+    );
+  }
+  /* ---------- the Paints page: every paint of the game, shown on your tank ---------- */
+  function pickTank() {
+    // turret and hull next to each other
+    const one = (k) => {
+      const all = GAME[k],
+        pick = (n, l, now, f) =>
+          el(
+            'select',
+            {
+              ariaLabel: n,
+              onchange: (e) => {
+                f(e.target.value);
+                studio.keep();
+                openRoom(tankId('t'), 'paints').then(() => {
+                  mateStamp = 0;
+                  needMates();
+                  wearNow();
+                });
+              },
+            },
+            l.map(([v, t]) => el('option', { value: v, textContent: t, selected: String(v) === String(now) })),
+          );
+      return [
+        pick(
+          k === 't' ? 'Turret' : 'Hull',
+          Object.keys(all).map((n) => [n, n]),
+          garage[k],
+          (v) => {
+            const ver = all[garage[k]][garage[k + 'v']][0],
+              i = all[v].findIndex((q) => q[0] === ver);
+            garage[k] = v;
+            garage[k + 'v'] = i < 0 ? Math.min(3, all[v].length - 1) : i;
+          },
+        ),
+        all[garage[k]].length > 1 &&
+          pick(
+            'Version',
+            all[garage[k]].map((q, i) => [i, q[0]]),
+            garage[k + 'v'],
+            (v) => {
+              garage[k + 'v'] = +v;
+            },
+          ),
+      ];
+    };
+    E('gxPick').replaceChildren(...one('t').concat(one('h')).filter(Boolean));
+  }
+  const wearPaint = async (t) => {
+    await ready([t]);
+    if (M.tank)
+      doIt(() => {
+        B0.paint = t;
+      });
+    else {
+      garage.paint = t;
+      studio.keep();
+    }
+  }; // your tank wears it everywhere, also in the battle
+  const covered = () => ['t', 'h'].map(tankId).filter((id) => roomBox(id)?.s.some((q) => q.p.t !== 'keep')),
+    noPaint = (l) => l.replaceChildren(note('No paint with that name.'));
+  const allPaints = () => PAINTS.map((g) => [g, TEX2.filter((t) => t.img != null && t.group === g)]).filter((q) => q[1].length);
+  function paintList() {
+    const q = E('pnFind').value.trim().toLowerCase(),
+      kind = E('pnKind').value,
+      l = allPaints()
+        .map(([g, t]) => [
+          g,
+          t.filter((p) => (!kind || g === kind) && (!q || p.name.toLowerCase().includes(q) || tr(p.name).toLowerCase().includes(q))),
+        ])
+        .filter((p) => p[1].length);
+    E('pnList').replaceChildren(
+      ...l.map(([g, t]) =>
+        el(
+          'section',
+          {},
+          el('h3', {}, el('span', { textContent: g }), ' ', el('small', { textContent: t.length })),
+          el(
+            'div',
+            { className: 'swatches' },
+            t.map((p) => {
+              const b = btn('', async () => {
+                  try {
+                    await wearPaint(p.id);
+                  } catch (e) {
+                    console.error(e);
+                    E('pnMsg').textContent = 'Could not open that paint.';
+                  }
+                }),
+                i = el('img', { alt: '', loading: 'lazy', decoding: 'async' });
+              i.src = assetUrl(GF[p.img]);
+              b.value = p.id;
+              b.setAttribute('aria-pressed', p.id === garage.paint);
+              b.append(i, el('span', { textContent: p.name }));
+              return b;
+            }),
+          ),
+        ),
+      ),
+    );
+    if (!l.length) noPaint(E('pnList'));
+  }
+  function wearNow() {
+    const t = TX[garage.paint];
+    if (page !== 'paints' || !t) return;
+    if (!E('pnList').childElementCount) {
+      E('pnKind').append(...allPaints().map(([g]) => new Option(g, g)));
+      paintList();
+      E('pnList').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'center' });
+    }
+    const [b, s] = E('pnNow').children;
+    b.textContent = t.name;
+    s.textContent = t.group;
+    E('pnClear').hidden = !covered().length;
+    E('pnList')
+      .querySelectorAll('button')
+      .forEach((q) => {
+        const on = q.value === t.id;
+        if (on !== (q.getAttribute('aria-pressed') === 'true')) q.setAttribute('aria-pressed', on);
+      });
+  }
+  E('pnFind').oninput = paintList;
+  E('pnKind').onchange = () => {
+    paintList();
+    E('pn').scrollTop = 0;
+  };
+  E('pnGo').onclick = () => go('battle');
+  E('pnClear').onclick = () => {
+    for (const id of covered())
+      within(id, () => {
+        B0.s.forEach((q) => {
+          q.p = surf();
+        });
+        step2();
+      });
+    gUI();
+    mateStamp = 0;
+    paint3();
+  };
+  const paintFile = async (p) => {
+    const b = await rawFile(GF[p.img]);
+    return [
+      tr(p.name)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^\w ().,'&-]+/g, ' ')
+        .trim() + ({ 'image/png': '.png', 'image/webp': '.webp' }[b.type] ?? '.jpg'),
+      b,
+    ];
+  };
+  E('pnSave').onclick = async () => {
+    try {
+      const [n, b] = await paintFile(TX[garage.paint]);
+      save(b, n);
+      E('pnMsg').textContent = 'Saved the original picture of this paint.';
+    } catch (e) {
+      console.error(e);
+      E('pnMsg').textContent = 'The download did not work. Try again.';
+    }
+  };
+  E('pnAll').onclick = async () => {
+    const b = E('pnAll');
+    b.disabled = true;
+    try {
+      E('pnMsg').textContent = 'Making the files…';
+      const out = [],
+        had = new Set();
+      for (const [g, l] of allPaints())
+        for (const p of l) {
+          const [n, f] = await paintFile(p);
+          let k = `${tr(g)}/${n}`,
+            i = 2;
+          while (had.has(k.toLowerCase())) k = `${tr(g)}/${n.replace(/(\.\w+)$/, ` ${i++}$1`)}`;
+          had.add(k.toLowerCase());
+          out.push([k, await bytes(f)]);
+        }
+      save(zip(out), 'game-paints.zip');
+      E('pnMsg').textContent = `Saved game-paints.zip with ${out.length} paints.`;
+    } catch (e) {
+      console.error(e);
+      E('pnMsg').textContent = 'The download did not work. Try again.';
+    } finally {
+      b.disabled = false;
+    }
+  };
+  function strip(nav) {
+    if (M.tank || M.whole) return;
+    for (const id of room[0] === 'z' ? ZONES : EXTRAS) {
+      const c = mk(108),
+        b = btn('', () => openRoom(id));
+      b.dataset.item = id;
+      b.setAttribute('aria-pressed', id === room);
+      b.append(c, FLAT[id][0]);
+      nav.append(b);
+      const x = c.getContext('2d'),
+        put = (i) => {
+          x.fillStyle = '#8b9584';
+          x.fillRect(0, 0, 108, 108);
+          const k = 104 / Math.max(i.width, i.height);
+          x.drawImage(i, 54 - (i.width * k) / 2, 54 - (i.height * k) / 2, i.width * k, i.height * k);
+        };
+      if (ROOMS.has(id) || id === room) put(within(id, buildAtlas));
+      else gameImg(GAME.mine[FLAT[id][1]]).then(put);
+    }
+    if (PARTS.length > 1) nav.append(el('hr'));
+  }
+  /* files: a picture and the files the game uses */
+  const solid = (c, bg) => {
+    const o = mk(c.width, c.height),
+      x = o.getContext('2d', { willReadFrequently: true }),
+      d = c.getContext('2d').getImageData(0, 0, c.width, c.height),
+      a = new ImageData(c.width, c.height);
+    for (let i = 0; i < d.data.length; i += 4) {
+      const v = d.data[i + 3];
+      a.data.set(bg === 'alpha' ? [v, v, v, 255] : [d.data[i], d.data[i + 1], d.data[i + 2], 255], i);
+    }
+    x.putImageData(a, 0, 0);
+    return o;
+  };
+  async function itemFiles(id, dir) {
+    await needRoom(id);
+    const size = +E('gSize').value;
+    if (!size && id[0] === 'b' && !changed(id)) {
+      const f = await lookFiles(LOOK[id.split('/')[1]]);
+      return [
+        [`${dir}${within(id, fileName)}.png`, await bytes(f.png)],
+        [`${dir}game/box.jpg`, await bytes(f.jpg)],
+      ];
+    }
+    const [name, pics] = within(id, () => {
+      const at = buildAtlas(),
+        fit = (c, w, h, r) => {
+          const o = mk(w, h),
+            x = o.getContext('2d');
+          x.imageSmoothingQuality = 'high';
+          r ? x.drawImage(c, ...r.map((q) => q * 4), 0, 0, w, h) : x.drawImage(c, 0, 0, w, h);
+          return o;
+        };
+      if (M.flat) {
+        const k = size ? size / Math.max(M.W, M.H) : 1,
+          c = fit(at, Math.round(M.W * k), Math.round(M.H * k), M.rect);
+        return [
+          fileName(),
+          M.flat === 'para'
+            ? { png: c, jpg: [[id === 'x/para' ? 'para.jpg' : 'para_in.jpg', c]] }
+            : {
+                png: c,
+                jpg: [
+                  ['image.jpg', solid(c)],
+                  ['alpha.jpg', solid(c, 'alpha')],
+                ],
+              },
+        ];
+      }
+      if (M.whole) {
+        const n = size || M.px,
+          c = fit(at, n, n);
+        return [fileName(), { png: c, jpg: [[M.whole === 'b' ? 'box.jpg' : 'image.jpg', c]] }];
+      }
+      const d = mk(1024),
+        x = d.getContext('2d');
+      x.drawImage(M.det, 0, 0);
+      for (const p of PARTS)
+        if (!cleanPart(p)) {
+          const m = maskOf(p),
+            t = mk(m.c.width, m.c.height),
+            y = t.getContext('2d');
+          y.drawImage(at, -m.x0 * 4, -m.y0 * 4);
+          y.globalCompositeOperation = 'destination-in';
+          y.drawImage(m.c, 0, 0);
+          x.drawImage(t, m.x0 * 4, m.y0 * 4);
+        }
+      const n = size || M.px,
+        q = fit(d, n, n);
+      return [
+        fileName(),
+        {
+          png: fit(at, n, n),
+          jpg: [
+            ['details.jpg', solid(q)],
+            ['details_alpha.jpg', solid(q, 'alpha')],
+            ['lightmap.jpg', fit(M.lm, n, n)],
+            ...(TX[B0.paint]?.pic ? [['paint.jpg', TX[B0.paint].pic]] : []),
+          ],
+        },
+      ];
+    });
+    const out = [[`${dir}${name}.png`, await bytes(await blobOf(pics.png, 'image/png'))]];
+    for (const [n, c] of pics.jpg) out.push([`${dir}game/${n}`, await bytes(await blobOf(c, 'image/jpeg'))]);
+    return out;
+  }
+  E('gAll').onclick = async () => {
+    const b = E('gAll');
+    b.disabled = true;
+    try {
+      gMsg('Making the files…');
+      await tick();
+      const l = others().filter(changed),
+        out = [],
+        f = await boxFiles('gold');
+      if (edited() || !l.length) out.push(['gold-box/gold.png', await bytes(f.png)], ['gold-box/box.jpg', await bytes(f.jpg)]);
+      for (const id of l) {
+        await needRoom(id);
+        out.push(...(await itemFiles(id, within(id, fileName) + '/')));
+      }
+      save(zip(out), 'my-items.zip');
+      gMsg(`Saved my-items.zip with ${l.length + (edited() || !l.length ? 1 : 0)} items.`);
+    } catch (e) {
+      console.error(e);
+      gMsg('The download did not work. Try again.', 1);
+    } finally {
+      b.disabled = false;
+    }
+  };
+  studio.look = (id) => {
+    const r = `b/${id}/0`;
+    return id && (r === room || ROOMS.has(r)) && changed(r) ? within(r, buildAtlas) : null;
+  }; // a box from the game with your changes on it
+  studio.unlook = (id) => {
+    const r = `b/${id}/0`;
+    if (studio.look(id))
+      within(r, () => {
+        B0 = freshBox();
+        layer = null;
+        step2();
+      });
+  };
+  studio.shape = shapeOf;
+  studio.edit = (key) => {
+    const l = lookOf(key);
+    page = 'boxes';
+    return openRoom(key === 'gold' ? goldRoom() : `b/${l.id}/0`);
+  };
+  studio.world = {
+    boxShape: (key) => shapeOf(hashOf(key)),
+    hashOf,
+    go,
+    garage,
+    tankId,
+    wearPaint,
+    allPaints,
+    pictureOf,
+    gameImg,
+    ROOMS,
+    boxMesh,
+    crateMesh,
+    FLAT,
+    zoneOf: (id) => (id === room ? B0 : ROOMS.get(id)?.B0)?.z,
+    get page() {
+      return page;
+    },
+    get boxNow() {
+      return B0;
+    },
+    get kindNow() {
+      return { s: 'side', e: 'edge', c: 'corner' }[kind()];
+    },
+    async keepSafe() {
+      for (const id of ['gold', ...ZONES]) await needRoom(id);
+      return {
+        rooms: Object.fromEntries([...new Set([...ROOMS.keys(), room])].map((id) => [id, JSON.stringify(roomBox(id))])),
+        paint: garage.paint,
+        designs: { ...designs },
+        cur,
+      };
+    }, // the guide lets people try things on their own designs and puts them back
+    async putBack(w) {
+      if (garage.paint !== w.paint) await wearPaint(w.paint);
+      for (const [id, j] of Object.entries(w.rooms))
+        if (JSON.stringify(roomBox(id)) !== j)
+          within(id, () => {
+            B0 = JSON.parse(j);
+            layer = null;
+            step2();
+          });
+      applyAll = false;
+      if (gOpen) {
+        E('gxParts').of = '';
+        gUI();
+        paint3();
+      }
+      if (cur !== w.cur || Object.keys({ ...designs, ...w.designs }).some((k) => designs[k] !== w.designs[k])) {
+        designs = w.designs;
+        cur = w.cur;
+        sel.clear();
+        syncAll();
+        refresh();
+        commit();
+      }
+      studio.keep();
+    },
+    get room() {
+      return room;
+    },
+  };
+  markPage();
+  /* ---------- autosave: everything is kept in this browser (IndexedDB) and opened again next time ---------- */
+  const autoDb = () =>
+    new Promise((ok, no) => {
+      const q = indexedDB.open('event-box-maker', 1);
+      q.onupgradeneeded = () => {
+        q.result.createObjectStore('state');
+        q.result.createObjectStore('pics');
+      };
+      q.onsuccess = () => ok(q.result);
+      q.onerror = () => no(q.error);
+    });
+  const asked = (q) =>
+    new Promise((ok, no) => {
+      q.onsuccess = () => ok(q.result);
+      q.onerror = () => no(q.error);
+    });
+  const autoNote = (t, tip = 'Your work is kept in this browser and opens again next time.') =>
+    document.querySelectorAll('.auto').forEach((n) => {
+      n.textContent = t;
+      n.title = tip;
+      n.hidden = !t;
+    });
+  const picIds = new WeakMap(),
+    picData = new WeakMap(),
+    isPic = (v) => v instanceof HTMLCanvasElement,
+    isBig = (v) => isPic(v) || ArrayBuffer.isView(v);
+  const picId = (v) => {
+    if (!picIds.has(v)) picIds.set(v, 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9));
+    return picIds.get(v);
+  };
+  const picBlob = (v) => {
+    if (!isPic(v)) return v;
+    if (!picData.has(v)) picData.set(v, new Promise((ok, no) => v.toBlob((b) => (b ? ok(b) : no(new Error('picture'))), 'image/png')));
+    return picData.get(v);
+  }; // PNG, so a picture never loses quality
+  let autoOn = false,
+    autoTimer = 0,
+    autoBusy = false,
+    autoMore = false;
+  async function autoWrite() {
+    clearTimeout(autoTimer);
+    autoTimer = 0;
+    if (!autoOn) return;
+    if (autoBusy) {
+      autoMore = true;
+      return;
+    }
+    autoBusy = true;
+    try {
+      const use = new Map(),
+        goldNow = JSON.stringify(roomBox('gold')),
+        rooms = Object.fromEntries(
+          others()
+            .filter(changed)
+            .map((k) => [k, KEPT[k] ?? JSON.stringify(roomBox(k))]),
+        ),
+        box = goldNow + JSON.stringify(suit) + Object.values(rooms).join(''),
+        saved = snap(); // big things go in a store of their own and are written once
+      for (const d of Object.values(saved))
+        if (d)
+          for (const k in d)
+            if (d[k] && isBig(d[k])) {
+              const v = d[k],
+                id = picId(v);
+              use.set(id, v);
+              d[k] = { pic: id };
+            }
+      for (const [k, c] of Object.entries(PIX)) if (box.includes(`"${k}"`)) use.set('gold:' + k, c);
+      const state = { v: 1, cur, designs: saved, gold: goldNow === BLANK ? null : goldNow, rooms, suit, garage: { ...garage } },
+        ready = new Map();
+      for (const [id, v] of use) ready.set(id, await picBlob(v));
+      const db = await autoDb();
+      try {
+        const t = db.transaction(['state', 'pics'], 'readwrite'),
+          P = t.objectStore('pics'),
+          done = new Promise((ok, no) => {
+            t.oncomplete = ok;
+            t.onabort = t.onerror = () => no(t.error);
+          });
+        done.catch(() => {});
+        t.objectStore('state').put(state, 'last');
+        const have = new Set(await asked(P.getAllKeys()));
+        for (const [id, b] of ready) if (!have.has(id)) P.put(b, id);
+        for (const id of have) if (!ready.has(id)) P.delete(id);
+        await done;
+      } finally {
+        db.close();
+      }
+      if (!autoTimer && !autoMore) autoNote('Saved automatically');
+    } catch (e) {
+      console.warn('Autosave failed', e);
+      autoNote(
+        'Autosave is not working',
+        'This browser is blocking storage or is full. Use “Save to a file” under Designs to keep a Gold Box.',
+      );
+    }
+    autoBusy = false;
+    if (autoMore) {
+      autoMore = false;
+      autoWrite();
+    }
+  }
+  studio.keep = () => {
+    if (!autoOn) return;
+    autoNote('Saving…');
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(autoWrite, 80);
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && autoTimer) autoWrite();
+  });
+  addEventListener('pagehide', () => {
+    if (autoTimer) autoWrite();
+  });
+  studio.restore = async () => {
+    // true when an earlier design was opened
+    let some = false;
+    try {
+      const db = await autoDb();
+      let s, pics;
+      try {
+        const t = db.transaction(['state', 'pics']),
+          P = t.objectStore('pics'),
+          a = asked(t.objectStore('state').get('last')),
+          k = asked(P.getAllKeys()),
+          v = asked(P.getAll());
+        s = await a;
+        const ks = await k,
+          vs = await v;
+        pics = new Map(ks.map((q, i) => [q, vs[i]]));
+      } finally {
+        db.close();
+      }
+      if (s?.v === 1) {
+        const open = async (id) => {
+            const b = pics.get(id);
+            if (!(b instanceof Blob)) return b;
+            const u = URL.createObjectURL(b);
+            try {
+              const i = await load(u),
+                c = mk(i.width, i.height);
+              c.getContext('2d').drawImage(i, 0, 0);
+              picData.set(c, Promise.resolve(b));
+              return c;
+            } finally {
+              URL.revokeObjectURL(u);
+            }
+          },
+          made = new Map();
+        for (const id of pics.keys())
+          try {
+            const v = await open(id);
+            if (id.startsWith('gold:')) PIX[id.slice(5)] = v;
+            else {
+              made.set(id, v);
+              picIds.set(v, id);
+            }
+          } catch (e) {
+            console.warn(e);
+          }
+        const old = {};
+        for (const [k, d] of Object.entries(s.designs)) {
+          if (k !== 'all' && !KEYS.includes(k)) continue;
+          if (d) {
+            let whole = true;
+            for (const q in d)
+              if (d[q]?.pic) {
+                d[q] = made.get(d[q].pic);
+                whole &&= !!d[q];
+              }
+            if (!whole || (d.skin && !LOOK[d.skin])) continue;
+            d.canvas = null;
+            for (const q of [...d.shapes, ...d.gen]) nextId = Math.max(nextId, q.id + 1);
+            if (!d.full) d.canvas = renderPaint(d);
+          }
+          old[k] = d;
+        }
+        designs = old;
+        if (s.cur === 'all' || KEYS.includes(s.cur)) cur = s.cur;
+        last = snap();
+        undoS.length = redoS.length = 0;
+        some = Object.keys(old).length > 0;
+        for (const [k, v] of Object.entries(s.rooms ?? {})) {
+          const [a, n, i] = k.split('/');
+          if (FLAT[k] || GAME[a]?.[n]?.[i]) KEPT[k] = v;
+        }
+        some ||= Object.keys(KEPT).length > 0;
+        for (const k in s.garage) if (typeof s.garage[k] === typeof garage[k]) garage[k] = s.garage[k];
+        if (!GAME.i[garage.i]?.[garage.iv]) {
+          garage.i = 'Mine 1';
+          garage.iv = 0;
+        }
+        for (const k of ['t', 'h'])
+          if (!GAME[k][garage[k]]?.[garage[k + 'v']]) {
+            garage[k] = k === 't' ? 'Railgun' : 'Viking';
+            garage[k + 'v'] = 3;
+          }
+        if (!TX[garage.paint]) garage.paint = 'g-green';
+        if (s.suit?.p) {
+          suit = s.suit;
+          some = true;
+        }
+        await ready([...usedIn(s.gold ?? ''), garage.paint, ...usedIn(JSON.stringify(suit) ?? '')]);
+        for (const k of Object.keys(KEPT)) if (k[0] === 'b') await needRoom(k); // the boxes on the first page need these at once
+        if (s.gold) {
+          B0 = tidy(JSON.parse(s.gold));
+          try {
+            buildAtlas();
+            some = true;
+          } catch (e) {
+            console.warn(e);
+            B0 = freshBox();
+          }
+          gWas = JSON.stringify(B0);
+          gU.length = gR.length = 0;
+        }
+      }
+    } catch (e) {
+      console.warn('Autosave could not be read', e);
+    }
+    autoOn = true;
+    if (some) autoNote('Saved automatically');
+    return some;
+  };
+})();

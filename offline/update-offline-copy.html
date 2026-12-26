@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Update the offline copy</title>
+<style>body{max-width:620px;margin:40px auto;padding:0 20px;font:16px/1.5 system-ui,sans-serif;color:#1b2420;background:#f6f7f2}input{font:inherit;margin:12px 0}#out{font-weight:600}</style>
+</head>
+<body>
+<h1>Update the offline copy</h1>
+<p>Use this after you change a picture or sound in the <b>assets</b> folder. Nothing is sent anywhere; it all stays on your computer.</p>
+<ol><li>Choose the <b>assets</b> folder below.</li><li>A new <b>offline-assets.js</b> is saved to your downloads.</li><li>Move it into the <b>offline</b> folder and replace the old one.</li></ol>
+<input type="file" id="pick" webkitdirectory aria-label="Choose the assets folder">
+<p id="out" role="status"></p>
+<script src="../js/data/asset-list.js"></script>
+<script src="../js/data/box-data.js"></script>
+<script>
+const read = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+const out = document.getElementById('out');
+const needed = new Set([...GAMEFILES, ...Object.values(DATA.B).flatMap(b => [b.o, b.i, b.c]), ...Object.values(DATA.X)]);
+document.getElementById('pick').onchange = async e => {
+  const found = new Map([...e.target.files].map(f => [f.webkitRelativePath, f]).filter(([p]) => needed.has(p)));
+  const missing = [...needed].filter(p => !found.has(p));
+  if (missing.length) { out.textContent = found.size ? `Missing ${missing.length} files, for example ${missing[0]}. Nothing was saved.` : 'That is not the assets folder. Choose the folder named “assets”.'; return; }
+  out.textContent = 'Reading the files…';
+  const lines = [];
+  for (const path of needed) lines.push(JSON.stringify(path) + ':' + JSON.stringify(await read(found.get(path))));
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob(['/* Copy of assets/images and assets/sounds, for opening index.html with a double-click. Made by offline/update-offline-copy.html. */\nconst OFFLINE_ASSETS = {\n' + lines.join(',\n') + '\n};\n'], { type: 'text/javascript' }));
+  link.download = 'offline-assets.js';
+  link.click();
+  out.textContent = `Saved offline-assets.js with ${lines.length} files. Move it into the “offline” folder.`;
+};
+</script>
+</body>
+</html>

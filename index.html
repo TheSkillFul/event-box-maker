@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event Box Maker</title>
+<link rel="icon" type="image/png" href="assets/images/brand/letanki-logo.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="rail"><div class="logo"><img src="assets/images/brand/letanki-logo.png" alt="LeTanki" width="62" height="62"></div>
+  <nav class="nav" aria-label="Pages"></nav>
+  <div class="foot"><button id="how"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.300 9.500a2.800 2.800 0 1 1 4 2.500c-.9.500-1.300 1-1.300 2M12 17v.1"/></svg><span>How to use</span></button>
+    <button id="lookBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z"/></svg><span id="lookText"></span></button>
+    <select class="lang" aria-label="Language" title="Language"><option value="en" lang="en" translate="no">English</option><option value="pt" lang="pt-BR" translate="no">Português</option></select><small class="auto" hidden></small></div></div>
+<header>
+  <h1 class="where">Boxes</h1>
+  <div class="seg" id="views" role="group" aria-label="View">
+    <button data-v="boxes">Boxes</button><button data-v="edit">Edit paint</button><button data-v="paint">Paint only</button>
+  </div>
+  <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
+  <span class="grow"></span>
+  <select id="size" aria-label="Download size"><option value="0">Same size as game</option><option value="512">512 × 512</option><option value="1024">1024 × 1024</option></select>
+  <button id="dl1">Download this box</button><button id="dlall" class="go">Download all boxes</button>
+</header>
+<div id="hist">
+  <label for="skin">Boxes from the game</label>
+  <button id="skPrev" aria-label="Previous box">◀</button><select id="skin"></select><button id="skNext" aria-label="Next box">▶</button>
+  <button id="skAll">See all boxes</button><button id="skZip" title="The original game pictures">Download them all</button>
+  <p id="skinNote" role="status"></p>
+</div>
+
+<aside>
+  <button id="drop"><b>Add your event image</b><span>Click, drop it here, or paste with Ctrl+V</span></button>
+  <input id="file" type="file" accept="image/*" multiple hidden>
+  <p id="status" role="status"></p>
+  <label class="check" id="onlyRow"><input type="checkbox" id="only"><span id="onlyText"></span></label>
+  <div class="btns"><button id="skEdit" class="go" hidden>Edit each side</button><button id="reset">Back to standard</button></div>
+
+  <div id="tools" hidden>
+  <section id="secShape" hidden>
+    <h2 id="shapeTitle">Shapes</h2>
+    <p class="note" id="shapeHelp">Click a shape to change it. Shift+click picks more than one.</p>
+    <div id="shapeUI">
+      <div class="pal" id="shapePal"></div>
+      <div class="row"><span>Colour</span><input type="color" id="sCol" aria-label="Shape colour"></div>
+      <div class="row"><span>Pattern</span><select id="sPat" aria-label="Shape pattern"></select><input type="color" id="sCol2" aria-label="Pattern colour"></div>
+      <div class="row"><span>See-through</span><input type="range" id="sOp" min="0" max="90"><output></output></div>
+      <div class="row"><span>Turn</span><input type="range" id="sRot" min="-180" max="180"><output></output></div>
+      <div class="btns"><button id="sSame">Pick all this colour</button><button id="sDup">Copy</button><button id="sUp">To front</button><button id="sDown">To back</button><button id="sDel">Delete</button></div>
+    </div>
+    <div class="row"><span>Add</span><select id="add" aria-label="Add a shape"><option value="">Choose a shape…</option><option value="rect">Box</option><option value="ellipse">Circle</option><option value="tri">Triangle</option><option value="stripe">Stripe</option><option value="star">Star</option><option value="armor">Armor icon</option><option value="damage">Damage icon</option><option value="nitro">Nitro icon</option><option value="repair">Repair icon</option><option value="crystal">Crystal icon</option></select></div>
+  </section>
+  <section id="secSkin" hidden>
+    <h2 id="skinTitle"></h2>
+    <p class="note" id="skinText"></p>
+    <div class="btns"><button id="skEvery">Use on all 8 boxes</button></div>
+  </section>
+  <section id="secPic">
+    <h2>Picture</h2>
+    <canvas id="crop" aria-label="Your image. Drag to choose which part to use."></canvas>
+    <p class="note">Drag over the image to use only a part of it.</p>
+    <div class="row"><span>Size</span><input type="range" data-k="size" min="25" max="300"><output></output></div>
+    <div class="row"><span>Left / right</span><input type="range" data-k="ox" min="-50" max="50"><output></output></div>
+    <div class="row"><span>Up / down</span><input type="range" data-k="oy" min="-50" max="50"><output></output></div>
+  </section>
+  <section id="secFull" hidden>
+    <h2>Ready-made box texture</h2>
+    <p class="note">This image already has all 6 sides, so it goes on the box as it is.</p>
+    <button id="asPic">Use it as a picture instead</button>
+  </section>
+  <section id="secBox">
+    <h2>Box</h2>
+    <label class="check"><input type="checkbox" data-k="icons">Show supply icons and numbers</label>
+    <div class="row"><span>Icon outline</span><input type="range" data-k="outline" min="0" max="100"><output></output></div>
+    <div class="row"><span>Frame</span><select data-k="frame"><option value="orig">Original</option><option value="color">One colour</option><option value="pic">Picture</option></select><input type="color" data-k="frameCol" aria-label="Frame colour"></div>
+    <div class="row"><span>Box texture</span><input type="range" data-k="relief" min="0" max="100"><output></output></div>
+    <label class="check"><input type="checkbox" data-k="lid">Picture on top and bottom</label>
+    <label class="check"><input type="checkbox" data-k="awning">Carnival awning</label>
+    <label class="check"><input type="checkbox" data-k="mask">Carnaval mask on top</label>
+    <label class="check"><input type="checkbox" data-k="logo">Carnaval logo underneath</label>
+  </section>
+  <section id="secCol">
+    <h2>Colours</h2>
+    <div class="pal" id="pal"></div>
+    <p class="note">Click a colour to change it everywhere.</p>
+    <div class="row"><span>Tint</span><input type="range" data-k="hue" min="-180" max="180"><output></output></div>
+    <div class="row"><span>Colour power</span><input type="range" data-k="sat" min="0" max="200"><output></output></div>
+    <div class="row"><span>Brightness</span><input type="range" data-k="bri" min="-60" max="60"><output></output></div>
+    <div class="row"><span>Contrast</span><input type="range" data-k="con" min="50" max="180"><output></output></div>
+    <div class="row"><span>Fine detail</span><input type="range" data-k="detail" min="0" max="100"><output></output></div>
+  </section>
+  <section id="secPat">
+    <h2>Pattern on top</h2>
+    <div class="row"><span>Pattern</span><select data-k="pat"></select><input type="color" data-k="patCol" aria-label="Pattern colour"></div>
+    <div class="row"><span>Pattern size</span><input type="range" data-k="patSize" min="20" max="300"><output></output></div>
+    <div class="row"><span>Strength</span><input type="range" data-k="patOp" min="5" max="100"><output></output></div>
+  </section>
+  <section id="secAuto">
+    <h2>Detection</h2>
+    <div class="row"><span>Colours</span><select id="aK"><option value="0">Automatic</option><option>3</option><option>5</option><option>8</option><option>12</option><option>16</option></select></div>
+    <div class="row"><span>Shapes</span><select id="aD"><option value="0">Big shapes only</option><option value="1" selected>Normal</option><option value="2">Small shapes too</option></select></div>
+    <p class="note">Detecting again replaces changes you made to shapes.</p>
+    <div class="btns"><button id="again">Detect again</button><button id="dlpaint">Download paint</button></div>
+  </section>
+  </div>
+</aside>
+
+<main id="stage">
+  <canvas id="gl" aria-label="3D view of the boxes"></canvas>
+  <canvas id="ed" aria-label="Paint editor"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+  <div id="gallery" hidden><div class="find"><input type="search" id="gFind" placeholder="Search a box" aria-label="Search a box"><select id="gGroup" aria-label="Kind of box"><option value="">All kinds</option></select><label>Put it on <select id="gTo"><option value="">Its own box</option></select></label></div><div id="shelf"></div></div>
+  <p id="tip"></p>
+  <div id="busy" hidden>Finding shapes and colours…</div>
+</main>
+<nav id="chips" aria-label="Boxes"></nav>
+
+<script>if (location.protocol === 'file:') document.write('<script src="offline/offline-assets.js"><\/script>');</script>
+<script src="js/data/asset-list.js"></script>
+<script src="js/data/box-data.js"></script>
+<script src="js/data/model-data.js"></script>
+<script src="js/data/game-data.js"></script>
+<script src="js/box-maker.js"></script>
+<div id="gx" hidden>
+  <header>
+    <h1 class="where"></h1>
+    <div id="gxPick"></div>
+    <button id="gUndo" title="Ctrl+Z">Undo</button><button id="gRedo" title="Ctrl+Y">Redo</button>
+    <span class="grow"></span>
+    <select id="gSize" aria-label="Download size"><option value="0">Same size as game</option><option value="512">512 × 512</option><option value="1024">1024 × 1024</option></select>
+    <button id="gPng">Save picture</button><button id="gAll" title="The Gold Box and every item you changed">Download my items</button><button id="gSave" class="go">Download</button><button id="pnSave">Download this paint</button><button id="pnGo" class="go">Drive it in Battle</button>
+  </header>
+  <div class="side"><div id="gxHead"><h2 id="gTitle"></h2><p id="gMsg" role="status"></p><div id="gxScope" class="seg in" role="group" aria-label="Where changes go" hidden></div><div id="gxTabs" role="group" aria-label="Tools"></div></div><div id="gBody"></div></div>
+  <div class="st" id="gxBox"><canvas id="gx3" tabindex="0" aria-label="3D view. Click a part to edit it. Drag or use the arrow keys to turn."></canvas><div class="cap" id="pnNow"><b></b><small></small><button id="pnClear" hidden>Show the paint on every part</button></div><p class="hint" id="pnHint">Drag to turn, scroll to zoom.</p><p class="hint" id="gHint3"></p></div>
+  <div class="st" id="gxFlat"><canvas id="gx2" tabindex="0" aria-label="Flat view of the chosen part"></canvas><div class="cap" id="gCap"></div><div id="gxTools" role="group" aria-label="Drawing tools"></div><p class="hint" id="gHint"></p></div>
+  <nav id="gxParts" aria-label="Parts"></nav>
+  <div id="pn" hidden><div class="find"><input type="search" id="pnFind" placeholder="Search a paint" aria-label="Search a paint"><select id="pnKind" aria-label="Kind of paint"><option value="">All kinds</option></select><button id="pnAll" title="The original game pictures">Download all paints</button><p id="pnMsg" role="status"></p></div><div id="pnList"></div></div>
+  <input type="file" id="gImg" accept="image/*" hidden><input type="file" id="gJson" accept=".json" hidden>
+</div>
+<div id="bt" hidden>
+  <div id="btStage"><canvas id="btGl" tabindex="0" aria-label="Battle. Drive with W A S D or the arrow keys, aim with the mouse or with Z and X, shoot with Space or a click."></canvas><canvas id="btHud" aria-hidden="true"></canvas>
+    <div id="btTop"><div id="btLife" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"><i></i><b id="btHp" translate="no"></b></div><div id="btNums"><b id="btMoney" title="Crystals" translate="no"></b><span title="Gold Boxes"><i class="g"></i><b id="btGolds" translate="no"></b></span><span title="Tanks destroyed"><i class="k"></i><b id="btKills" translate="no"></b></span><span title="Flags brought"><i class="f"></i><b id="btFlags" translate="no"></b></span></div><div id="btFx"></div></div>
+    <div id="btClock"><b id="btTime" translate="no"></b><b id="btGoal" translate="no"></b><small id="btWhat"></small></div>
+    <canvas id="btMap" width="190" height="190" aria-label="Map"></canvas><div id="btFeed" aria-hidden="true"></div><p id="btMsg" role="status"></p><div id="btScore" hidden></div>
+    <div id="btMenu" hidden></div>
+    <div id="btBar"><button id="btPause">Menu</button><button id="btGold" class="go">Drop the Gold Box now</button><button id="btNew">Start again</button><button id="btSnd">Sound on</button><label id="btWear">Paint <select id="btPaint" aria-label="Paint of your tank"></select></label></div>
+    <div id="btPad"><div id="btStick" aria-label="Drive"><i></i></div><button id="btFire" class="go">Shoot</button></div>
+    <div id="btLoad">Loading the map…</div></div>
+</div>
+<div id="tour" hidden><div id="tourShield"></div><div id="tourHole"></div><div id="tourCard" role="dialog" aria-label="How to use" aria-live="polite" tabindex="-1"></div></div>
+<script src="js/editor.js"></script>
+<script src="js/battle.js"></script>
+<script src="js/guide.js"></script>
+<script src="js/language.js"></script>
+</body>
+</html>
