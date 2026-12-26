@@ -2004,6 +2004,29 @@
     },
   };
   const triOf = (v, uv) => ({ v, uv, n: V3.unit(V3.cross(V3.sub(v[1], v[0]), V3.sub(v[2], v[0]))) });
+  const softData = (T) => {
+    let R = 0;
+    for (const t of T) for (const p of t.v) R = Math.max(R, Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2]));
+    const at = new Map(),
+      q = 2000 / (R || 1),
+      key = (p) => p.map((c) => Math.round(c * q)).join();
+    for (const t of T)
+      for (const p of t.v) {
+        const k = key(p),
+          l = at.get(k);
+        l ? l.push(t.n) : at.set(k, [t.n]);
+      }
+    const o = [];
+    for (const t of T)
+      for (let i = 0; i < 3; i++) {
+        const s = [0, 0, 0];
+        for (const n of at.get(key(t.v[i])))
+          if (n[0] * t.n[0] + n[1] * t.n[1] + n[2] * t.n[2] > 0.74) for (let k = 0; k < 3; k++) s[k] += n[k];
+        const u = Math.hypot(...s) ? V3.unit(s) : t.n;
+        o.push(...t.v[i], ...u, t.uv[i][0] / 256, t.uv[i][1] / 256);
+      }
+    return new Float32Array(o);
+  };
   const meshData = (T) => {
     const o = [];
     for (const t of T) for (let i = 0; i < 3; i++) o.push(...t.v[i], ...t.n, t.uv[i][0] / 256, t.uv[i][1] / 256);
@@ -2828,7 +2851,7 @@
     );
     sh(
       g.FRAGMENT_SHADER,
-      'precision mediump float;uniform sampler2D x;uniform vec4 k;varying vec2 v;varying vec3 m;void main(){if(k.a>0.){gl_FragColor=vec4(k.rgb*k.a,k.a);return;}float l=.80+.24*max(dot(normalize(m),normalize(vec3(-.35,.6,.75))),0.);vec4 c=texture2D(x,v);gl_FragColor=vec4(c.rgb*(k.a<-1.5?1.:l),c.a);}',
+      'precision mediump float;uniform sampler2D x;uniform vec4 k;varying vec2 v;varying vec3 m;void main(){if(k.a>0.){gl_FragColor=vec4(k.rgb*k.a,k.a);return;}vec3 N=normalize(m),L=normalize(vec3(-.35,.6,.75));float y=max(dot(N,L),0.),l=.80+.07*N.y+.32*y,h=pow(max(dot(N,normalize(L+vec3(0.,0.,1.))),0.),26.),e=pow(1.-abs(N.z),3.);vec4 c=texture2D(x,v);gl_FragColor=vec4(k.a<-1.5?c.rgb:c.rgb*l+c.a*(.5*h+.22*e)*(c.rgb+.16),c.a);}',
     );
     ['p', 'n', 't'].forEach((a, i) => g.bindAttribLocation(P3, i, a));
     g.linkProgram(P3);
@@ -2926,7 +2949,7 @@
         g.drawArrays(g.TRIANGLES, 0, b.n);
       }
       const own = glBuf('m' + (M.flat === 'zone' || M.flat === 'flag' || M.flat === 'tree' ? room : M.tank || M.whole ? M.geo : room), () =>
-        meshData(M.T ?? PARTS.flatMap((p) => p.tri)),
+        softData(M.T ?? PARTS.flatMap((p) => p.tri)),
       );
       if (M.clear) g.disable(g.CULL_FACE);
       g.uniform4f(u3.k, 0, 0, 0, M.clear ? -2 : 0);

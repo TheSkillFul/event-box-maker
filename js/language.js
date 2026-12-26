@@ -971,9 +971,20 @@ Click this button or press G. => Clique neste botão ou aperte G.
 Health and prizes => Vida e prêmios
 Your health, crystals, Gold Boxes, tanks destroyed and flags. Boxes on the ground repair you or give 30 seconds of nitro, double damage or double armor. => Sua vida, cristais, Caixas de Ouro, tanques destruídos e bandeiras. As caixas no chão consertam você ou dão 30 segundos de nitro, dano duplo ou armadura dupla.
 The map => O mapa
-You are the white arrow. Red dots are enemies, yellow is the golden zone, the small colours are supplies. => Você é a seta branca. Pontos vermelhos são inimigos, amarelo é a zona dourada, as cores pequenas são suprimentos.
+You are the white arrow. Red arrows are enemies, yellow is the golden zone, the small colours are supplies. Click the map or press M to see all of it. => Você é a seta branca. Setas vermelhas são inimigos, amarelo é a zona dourada, as cores pequenas são suprimentos. Clique no mapa ou aperte M para ver tudo.
 Pause and scores => Pausa e placar
 Menu or Esc pauses the battle. Hold Tab to see the scores. => Menu ou Esc pausa a batalha. Segure Tab para ver o placar.
+Whole map => Mapa inteiro
+Your tank => Seu tanque
+Fires a shell that flies to the target. Works at any distance. => Dispara um projétil que voa até o alvo. Funciona a qualquer distância.
+Fires a rocket that follows its target. => Dispara um foguete que segue o alvo.
+Fires many small bullets. Best close up. => Dispara muitas balas pequenas. Melhor de perto.
+Fires very fast. Let it cool down now and then. => Atira muito rápido. Deixe esfriar de vez em quando.
+A strong shot in a straight line. Slow to reload. => Um tiro forte em linha reta. Demora para recarregar.
+Lightning that hits at once. => Um raio que acerta na hora.
+A stream for short range. Get close to your target. => Um jato de curto alcance. Chegue perto do alvo.
+Takes health from the target and repairs you. Short range. => Tira a vida do alvo e conserta você. Curto alcance.
+Fires glowing balls quickly. Aim a little ahead of a driving tank. => Dispara bolas brilhantes rapidamente. Mire um pouco à frente de um tanque em movimento.
 `
       .trim()
       .split('\n')

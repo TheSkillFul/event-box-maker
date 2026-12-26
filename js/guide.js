@@ -302,7 +302,7 @@
         {
           see: '#btMap',
           title: 'The map',
-          text: 'You are the white arrow. Red dots are enemies, yellow is the golden zone, the small colours are supplies.',
+          text: 'You are the white arrow. Red arrows are enemies, yellow is the golden zone, the small colours are supplies. Click the map or press M to see all of it.',
         },
         { see: '#btPause', title: 'Pause and scores', text: 'Menu or Esc pauses the battle. Hold Tab to see the scores.' },
       ],

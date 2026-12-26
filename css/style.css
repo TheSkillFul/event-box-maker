@@ -1098,7 +1098,6 @@ main > canvas {
 #btHud,
 #btTop,
 #btClock,
-#btMap,
 #btFeed,
 #btMsg {
   pointer-events: none;
@@ -1223,11 +1222,15 @@ main > canvas {
   color: #d5dfd9;
 }
 #btMap {
+  cursor: pointer;
   position: absolute;
   right: 16px;
   top: 16px;
-  width: 200px;
-  height: 200px;
+  width: 210px;
+  height: 210px;
+  transition:
+    width 0.2s,
+    height 0.2s;
   border-radius: 12px;
   background: #0b120fb0;
   box-shadow: 0 0 0 2px #ffffff40;
@@ -1434,6 +1437,20 @@ main > canvas {
 }
 #bt tr.you td {
   background: var(--pick);
+}
+#btMap.big {
+  width: min(74vh, 60vw);
+  height: min(74vh, 60vw);
+  z-index: 2;
+}
+.btTank > div {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+}
+.btTank select {
+  flex: 1;
+  min-width: 0;
 }
 #btScore {
   position: absolute;
@@ -1838,6 +1855,10 @@ main > canvas {
     height: 112px;
     right: 10px;
     top: 10px;
+  }
+  #btMap.big {
+    width: calc(100vw - 20px);
+    height: calc(100vw - 20px);
   }
   #btFeed {
     top: 130px;

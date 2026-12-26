@@ -1655,7 +1655,7 @@ function initGL() {
     prog,
     sh(
       gl.FRAGMENT_SHADER,
-      'precision mediump float;uniform sampler2D x;varying vec2 v;varying vec3 m;void main(){float l=.80+.24*max(dot(normalize(m),normalize(vec3(-.35,.6,.75))),0.);gl_FragColor=vec4(texture2D(x,v).rgb*l,1.);}',
+      'precision mediump float;uniform sampler2D x;varying vec2 v;varying vec3 m;void main(){vec3 N=normalize(m),L=normalize(vec3(-.35,.6,.75));float y=max(dot(N,L),0.),l=.79+.05*N.y+.25*y,h=pow(max(dot(N,normalize(L+vec3(0.,0.,1.))),0.),26.),e=pow(1.-abs(N.z),3.);vec3 c=texture2D(x,v).rgb;gl_FragColor=vec4(c*l+(.1*h+.05*e)*(c+.15),1.);}',
     ),
   );
   ['p', 'n', 't'].forEach((a, i) => gl.bindAttribLocation(prog, i, a));
