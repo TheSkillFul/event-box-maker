@@ -6285,12 +6285,14 @@
       hulls: 'Hulls',
       paints: 'Paints',
       items: 'More items',
+      poster: 'Posters and videos',
       battle: 'Battle',
     },
     lastIn = { gold: 'gold', zones: 'z/gold', extras: 'x/para' };
   let page = 'boxes',
     goNo = 0;
   const PICTO = {
+    poster: '<path d="M4 10v4h3l9 4.500v-13L7 10zM7 14l1.500 5.500h2.500L9.700 15.200M19 9.500a4 4 0 0 1 0 5"/>',
     boxes: '<path d="M3 8l9-5 9 5v8.500l-9 5-9-5zM3 8l9 5 9-5M12 13v8.500"/>',
     gold: '<rect x="4" y="4" width="16" height="16" rx="3.500"/><path d="M8.500 9.500h7l1.800 2.300L12 17l-5.300-5.200z"/>',
     zones:
@@ -6378,6 +6380,14 @@
   function go(p) {
     const was = page;
     if (p !== 'battle' && was === 'battle') studio.battle.close();
+    if (was === 'poster') closePoster();
+    if (p === 'poster') {
+      goNo++;
+      page = p;
+      show3(false);
+      markPage();
+      return openPoster();
+    }
     if (p === 'boxes') {
       goNo++;
       page = p;
@@ -7386,7 +7396,7 @@
             c,
             Array.from({ length: 11 }, (_, i) => i - 5)
               .filter((i) => (i + 8) % 4 === q)
-              .flatMap((i) => put3(cutOut(FEATHER, 78, 78, 2, 50), [0, 4, (i % 2) * 1.5], [-6, 0, -i * 15])),
+              .flatMap((i) => put3(cutOut(FEATHER, 78, 78, 2, 50), [0, 4, (i % 2) * 1.5 + i * 0.22], [-6, 0, -i * 15])),
           ),
         ),
         gr('Holder', '#ffc726', [...put3(ball(9), [0, 8, 1]), ...put3(ball(3.5), [0, 9, 9])]),
@@ -9067,7 +9077,7 @@
         1,
       ];
     };
-  async function tankGlb(p) {
+  async function tankGlb(p, around = [], tur = 0, lift = 0) {
     // the whole tank with every object as a thing of its own
     live = false;
     const bin = [],
@@ -9178,12 +9188,14 @@
       J.nodes.push({
         name: k === 'h' ? 'Tank hull' : 'Tank turret',
         mesh: J.meshes.length - 1,
-        ...(k === 't' && { translation: mt.map((v) => v / 100) }),
+        ...(k === 't'
+          ? { translation: mt.map((v) => v / 100), ...(tur && { rotation: [0, Math.sin(tur / 2), 0, Math.cos(tur / 2)] }) }
+          : lift && { translation: [0, lift, 0] }),
         children: [],
       });
     }
     J.nodes[0].children.push(1);
-    for (const o of p?.D ?? []) {
+    for (const o of [...(p?.D ?? []).filter((q) => !around.length || !q.hide), ...around]) {
       const G = modelOf(o.s, o.d, p);
       if (!G) continue;
       const pr = [];
@@ -9214,11 +9226,12 @@
       J.nodes.push({
         name: `${o.name} #${o.id}`,
         mesh: J.meshes.length - 1,
-        translation: seatOf(o).map((v) => v / 100),
+        translation: (o.on === 'g' ? [o.x, o.y - worldParts(o).low, o.z] : seatOf(o)).map((v) => v / 100),
         rotation: quatOf(rotM(o.rx, o.ry, o.rz)),
         scale: [o.sx, o.sy, o.sz].map((v) => (v * o.sc) / 1e4),
       });
-      J.nodes[node[o.on]].children.push(J.nodes.length - 1);
+      if (o.on === 'g') J.scenes[0].nodes.push(J.nodes.length - 1);
+      else J.nodes[node[o.on]].children.push(J.nodes.length - 1);
     }
     for (const n of J.nodes) if (n.children && !n.children.length) delete n.children;
     if (len % 4) {
@@ -9473,7 +9486,7 @@
       return { x: m[12], y: m[13], z: m[14], rx: rx / D2, ry: ry / D2, rz: rz / D2, s };
     },
     r1 = (v, n = 100) => Math.round(v * n) / n;
-  async function import3(f) {
+  async function import3(f, to) {
     // a file from Blender or any other 3D program
     const buf = await f.arrayBuffer(),
       ext = f.name.split('.').pop().toLowerCase(),
@@ -9485,7 +9498,7 @@
       const N = await readGltf(buf),
         hull = N.find((n) => /^Tank hull(\.\d+)?$/.test(n.name)),
         tur = N.find((n) => /^Tank turret(\.\d+)?$/.test(n.name));
-      if (hull && tur) return comeBack(N, hull, tur);
+      if (hull && tur && !to) return comeBack(N, hull, tur);
       L = N.flatMap((n) => n.prims.map((q) => ({ ...q, v: moveV(q.v, n.m), o: n.name })));
     } else throw why('Use a .glb, .gltf, .obj or .stl file. Blender saves .glb with File, Export, glTF 2.0.');
     L = L.filter((q) => q.v.length);
@@ -9497,6 +9510,7 @@
       k = 80 / (Math.max(...h.map((v, i) => v - l[i])) || 1),
       m = [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, (-(l[0] + h[0]) / 2) * k, -l[1] * k, (-(l[2] + h[2]) / 2) * k, 1];
     for (const q of L) q.v = moveV(q.v, m);
+    if (to) return to(glbSrc(L), name);
     addObj(thing(glbSrc(L), ...freeSpot(), { name }));
     mkSay('The 3D model is on your tank. Drag it to its place.');
   }
@@ -12240,6 +12254,10 @@
         mineOf(id) && tk('Garage card', 'card'),
         tk('Trees', 'trees'),
         el('span', { className: 'grow' }),
+        btn('Make a poster or a video', () => {
+          d.close();
+          go('poster');
+        }),
         btn('Close', () => d.close()),
         btn('Save picture', () => out.toBlob((b) => save(b, plainName(TX[id].name) + '.png')), { className: 'go', autofocus: true }),
       ),
@@ -12777,6 +12795,2806 @@
     clearTimeout(mTimer);
     mTimer = setTimeout(mSnap, 350);
   }
+  /* ---------- Announcements: the photo studio. Your finished tank stands in a 3D scene with its own sky, ground, light and effects ---------- */
+  const SC = { gl: null, tex: new Map(), buf: new Map(), P: {}, W: 0, H: 0, tank: null },
+    TAU = Math.PI * 2;
+  const NOISE = `float h1(float n){return fract(sin(n*127.1)*43758.5453);}float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float h3(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
+float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*ns(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}return s;}
+`,
+    HI = '#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;precision highp sampler2DShadow;\n';
+  const GLS = {
+    solid: [
+      `layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec2 t;uniform mat4 M,VP,SV;uniform mat3 V3;out vec2 v;out vec3 w,m,N;void main(){vec4 a=M*vec4(p,1.);w=a.xyz;N=normalize(mat3(M)*n);m=V3*N;v=t;gl_Position=VP*a;}`,
+      `in vec2 v;in vec3 w,m,N;out vec4 o;uniform sampler2D x;uniform sampler2DShadow sh;uniform mat4 S;uniform vec3 key,L,amb,rim,eye,fogc,fl[3],flc[3];uniform vec4 K;uniform float mood,fog,ref,blur,foc,spk;
+    float lit(){vec3 q=(S*vec4(w+N*.02,1.)).xyz*.5+.5;if(q.x<0.||q.y<0.||q.x>1.||q.y>1.)return 1.;float a=0.;for(int i=0;i<4;i++)for(int j=0;j<4;j++)a+=texture(sh,vec3(q.xy+(vec2(i,j)-1.5)*.0009,q.z-.0012));return a/16.;}
+    void main(){vec4 c=texture(x,v);if(c.a<(K.y>.5?.4:.02))discard;if(ref>.5&&w.y<0.)discard;c.rgb/=max(c.a,.001);vec3 G=normalize(m);if(K.z>.5&&!gl_FrontFacing)G=-G;vec3 l0=normalize(vec3(-.35,.6,.75));float y=max(dot(G,l0),0.),l=.80+.07*G.y+.32*y,h=pow(max(dot(G,normalize(l0+vec3(0,0,1))),0.),26.),e=pow(1.-abs(G.z),3.);
+    float s=lit(),nl=max(dot(N,L),0.),d=(1.-s)*smoothstep(-.02,.1,dot(N,L));vec3 r;
+    if(K.x>.5){r=c.rgb*(K.y>.5?mix(vec3(1.),amb*.75+key*.55,mood*.9):vec3(1.));if(K.y<.5)r*=K.w;}
+    else{vec3 fair=c.rgb*l*(1.-.45*d)+(.5*h*(1.-.8*d)+.22*e*(1.-.5*d))*(c.rgb+.16)*spk;vec3 warm=c.rgb*(amb*(.62+.16*N.y)+key*nl*s*.95)+(pow(max(dot(N,normalize(L+normalize(eye-w))),0.),34.)*s*.8*key+.2*e*amb)*(c.rgb+.18)*spk;r=mix(fair,warm,mood);}
+    float edge=pow(1.-max(G.z,0.),2.4);if(K.x<.5||K.y>.5){r+=rim*edge*(max(dot(G,normalize(vec3(-.8,.45,-.35))),0.)+max(dot(G,normalize(vec3(.8,.45,-.35))),0.))*(c.rgb*.75+.25)*(K.y>.5?.25:1.);for(int i=0;i<3;i++)r+=flc[i]*max(dot(N,normalize(fl[i]-w))*.8+.2,0.)*(c.rgb*.8+.08);}
+    float D=length(eye-w);r=mix(r,fogc,1.-exp(-max(D-foc,0.)*fog));float occ=smoothstep(0.,.22,w.y+.05);if(ref<.5&&K.x<.5)r*=mix(.72,1.,occ);o=vec4(r,clamp((D-foc-2.8)*.11,0.,1.)*blur);if(ref>.5)o.a=1.;}`,
+    ],
+    depth: [
+      `layout(location=0)in vec3 p;layout(location=2)in vec2 t;uniform mat4 M,S;out vec2 v;void main(){v=t;gl_Position=S*M*vec4(p,1.);}`,
+      `in vec2 v;uniform sampler2D x;uniform float cut;void main(){if(cut>0.&&texture(x,v).a<cut)discard;}`,
+    ],
+    sky: [
+      `layout(location=0)in vec2 p;out vec2 q;void main(){q=p;gl_Position=vec4(p,.9999,1.);}`,
+      `in vec2 q;out vec4 o;uniform mat4 I;uniform vec3 eye,top,mid,low,sun,sunc,cloudc,au1,au2,land,rimc;uniform vec4 A,B,T;uniform float base,blur,pan;uniform sampler2D img;uniform vec4 im;
+    ${NOISE}float ridge(float a,float f,float s){vec2 c=vec2(cos(a),sin(a))*f+s;return fb(c)+.35*fb(c*2.7+9.);}
+    float box(vec2 p,vec2 b){vec2 d=abs(p)-b;return max(d.x,d.y);}
+    float tower(vec2 p,float w,float h){float d=box(p-vec2(0,h*.5),vec2(w,h*.5));vec2 r=p-vec2(0,h);d=min(d,max(-r.y,abs(r.x)*2.4+r.y-w*3.2));return d;}
+    void main(){if(im.x>.5){vec2 u=q*.5+.5;u=(u-.5)*im.yz+.5;o=vec4(texture(img,vec2(u.x,1.-u.y)).rgb*im.w,blur);return;}
+    vec4 z=I*vec4(q,1.,1.);vec3 d=pan>.5?vec3(cos(q.x*3.14159265)*cos(q.y*1.5707963),sin(q.y*1.5707963),sin(q.x*3.14159265)*cos(q.y*1.5707963)):normalize(z.xyz/z.w-eye);float e=d.y+T.z,a=atan(d.x,-d.z),t=T.x;vec3 c=mix(low,mid,smoothstep(0.,.17,e));c=mix(c,top,smoothstep(.12,.52,e));
+    if(A.x>0.){vec3 g=d*95.;vec3 i=floor(g);float r=h3(i);if(r>1.-.075*A.x){vec3 f=fract(g)-.5-(vec3(h3(i+3.),h3(i+5.),h3(i+7.))-.5)*.5;float b=smoothstep(.24,0.,length(f));c+=1.7*b*b*(.45+.55*sin(T.y*(1.+floor(r*4000.-floor(r*4000./3.)*3.))+r*900.))*(1.1*smoothstep(.02,.2,e))*mix(vec3(1.,.9,.75),vec3(.75,.88,1.),h3(i+11.));}}
+    if(A.z>0.){for(int k=0;k<2;k++){float fk=float(k),x=a*3.+fk*2.1,b=.2+.12*fk+.05*sin(x*1.7+fk)+.03*sin(x*3.9+sin(t)*.6),y=(e-b);float s=.55+.45*ns(vec2(a*38.+sin(t)*1.2+fk*7.,1.));float g=y>0.?exp(-y*11.):exp(y*70.);c+=mix(au1,au2,clamp(y*5.,0.,1.))*g*s*A.z*.75;}}
+    float sd=acos(clamp(dot(d,sun),-1.,1.));if(B.x>0.){float R=B.x,k=smoothstep(R,R*.965,sd);vec3 sc=sunc*(B.y>.5?1.05:1.7);if(B.y>.5){vec3 u=normalize(cross(vec3(0,1,0),sun)),w=cross(sun,u);vec2 m=vec2(dot(d,u),dot(d,w))/R;sc*=.72+.42*fb(m*2.3+4.)-.25*smoothstep(.5,.2,length(m-vec2(.35,-.2)));sc*=.86+.2*m.x;}c+=sunc*(exp(-sd/R*.75)*.42+exp(-sd*3.2)*.16)*B.z;c=mix(c,sc,k);}
+    if(A.y>0.&&e>0.){vec2 g=d.xz/(e+.16)*1.15+vec2(cos(t),sin(t))*.07;float n=fb(g*1.25+2.),n2=fb(g*1.25+2.+normalize(sun.xz+.001)*.16);float k=smoothstep(.78-A.y*.62,1.05-A.y*.42,n)*smoothstep(0.,.12,e);c=mix(c,cloudc*(.72+.9*clamp(n-n2+.18,0.,.6))+sunc*exp(-sd*3.5)*.5*B.z,k*.9);}
+    int lk=int(B.w+.5);float px=max(fwidth(e),1e-5);vec3 haze=low;
+    if(lk==1){for(int k=0;k<3;k++){float fk=float(k),f=5.5+fk*2.3;float H=(.185-.045*fk)*(ridge(a,f,fk*17.3)*1.15-.32)+.012;vec2 sl=vec2(a*17.+fk*5.,e*26.);float sd2=e*9.;float q2=(fb(sl+vec2(sd2+.12,0.))-fb(sl+vec2(sd2-.12,0.)))*1.1;float cv=clamp((H-e)/px+.5,0.,1.);vec3 under=c;if(cv>0.){float cr=fb(vec2(a*70.+fk*9.,e*80.));float sn=smoothstep(.35,.75,e/max(H,.01)+cr*.55-.22+A.w*.5-.3);vec3 rk=land*(.62+cr*.5)*(1.-.12*fk);rk*=1.+clamp(q2*5.,-.55,.6);vec3 sw=mix(vec3(.5,.6,.82),vec3(1.05),clamp(.5+q2*7.,0.,1.))*(dot(mid,vec3(.33))*1.7+.16);rk=mix(rk,sw,sn*A.w);c=mix(rk,haze,(.6-.17*fk)*(1.-.6*e/max(H,.01)));c=mix(under,c,cv);}}}
+    if(lk==2){for(int k=0;k<3;k++){float fk=float(k),n=46.+fk*26.-fk*fk*20.,x=(a/6.2831853+.5)*floor(n*4.),i=floor(x),f=fract(x),r=h2(vec2(i,fk*3.+1.));float H=(.05+.15*r*r)*(1.1-.27*fk)+.008;if(r>.82)H+=step(abs(f-.5),.04)*.03;if(e<H&&(f>.05||r<.5)){vec3 b=mix(land,haze,.5-.2*fk);vec2 g=vec2(f*floor(5.+r*5.),e*(330.-fk*60.));vec2 gi=floor(g),gf=fract(g);float on=step(1.-.42*A.w,h2(gi+i*7.3+fk*31.))*step(.22,gf.x)*step(gf.x,.8)*step(.25,gf.y)*step(gf.y,.78)*step(e,H-.007);b+=on*mix(vec3(1.,.75,.38),vec3(.65,.85,1.),step(.78,h2(gi+3.)))*(.42+.32*fk)*A.w;c=b;}}}
+    if(lk==3||lk==5){float hh=ridge(a,3.,5.)*.05+.008;if(e<hh+.09){for(int k=0;k<3;k++){float fk=float(k),x=(a/6.2831853+.5)*floor(210.-fk*62.),i=floor(x),f=fract(x)-.5,r=h2(vec2(i,fk+2.));float hb=ridge(a,3.,5.+fk*4.)*(.05-.011*fk);float y=e-hb+.012,H=(.03+.035*r)*(1.+fk*.55);float tw=(1.-y/H)*.52+.13*(1.-fract(y/H*6.+r))*min(1.,(1.-y/H)*4.);if(e<hb-.006||(y<H&&abs(f+(r-.5)*.2)<tw*.72)){vec3 b=mix(land*(.8+.25*r),haze,.52-.2*fk);float sn=smoothstep(.25,.0,fract(y/H*5.4+r))*A.w;b=mix(b,vec3(dot(mid,vec3(.33))*1.5+.25)*vec3(.9,.96,1.05),sn*.75);c=b;}}}}
+    if(lk==5){vec2 p=vec2(a+base,e-.035);p.x=mod(p.x+3.14159+.2,6.2831853)-3.14159;float D=box(p-vec2(0,.035),vec2(.085,.04));D=min(D,tower(p-vec2(-.085,0),.017,.115));D=min(D,tower(p-vec2(.08,0),.02,.095));D=min(D,tower(p-vec2(-.02,0),.024,.16));D=min(D,tower(p-vec2(.035,.02),.012,.115));D=min(D,tower(p-vec2(-.05,.03),.009,.075));float hill=.05-abs(p.x)*.22+ridge(a,6.,2.)*.015;D=min(D,p.y-hill+.02);if(D<0.){c=mix(land*.55,haze,.12);vec2 g=vec2(p.x*62.,p.y*46.);vec2 f=fract(g)-.5;float w=step(.62,h2(floor(g)+4.))*step(length(f*vec2(1.6,1.)),.32)*step(.02,p.y)*step(D,-.0035);c+=w*vec3(1.,.62,.16)*1.15*(.85+.15*sin(t*3.+h2(floor(g))*40.));}}
+    if(lk==4){float H=ridge(a,2.2,3.)*.055+.004,H2=ridge(a,3.4,8.)*.03+.002;if(e<H+px)c=mix(c,mix(land*(.85+.3*fb(vec2(a*50.,e*180.))),haze,.45),clamp((H-e)/px+.5,0.,1.));if(e<H2+px)c=mix(c,mix(land*(.68+.4*fb(vec2(a*70.,e*240.))),haze,.18),clamp((H2-e)/px+.5,0.,1.));}
+    if(lk==6){if(e<.004){float g=fb(vec2(a*160.,e*2600.+sin(t)*2.));c=mix(land,haze,.2)*(.75+.5*g);}}
+    if(lk==7){float H=.115+.012*sin(a*18.);if(e<H){float row=floor(e*150.),x=a*170.+row*.5;vec2 i=vec2(floor(x),row);float r=h2(i);vec3 cr=r<.33?rimc:r<.66?land:vec3(.8);float dt=smoothstep(.5,.25,length(fract(vec2(x,e*150.))-.5));float ais=smoothstep(.06,.0,abs(fract(a*4.)-.5)-.0)*.8;c=mix(vec3(.05,.06,.08),cr*(.35+.4*h2(i+9.)+.35*step(.93,fract(r*7.+T.w))),dt*(1.-ais));c*=.5+3.8*e;if(e<.022)c=mix(land*.9,vec3(.95),step(.5,fract(a*14.))*.8)*.8;if(e>H-.012)c=vec3(.12,.13,.16);c=mix(c,haze,.12);}
+      float x=a*4./3.14159;float i=floor(x)+.5,f=(x-i)*3.14159/4.;vec2 p=vec2(f,e-.215);if(abs(p.x)<.0035&&e<.2&&e>H-.02)c=vec3(.1,.11,.13);if(abs(p.x)<.05&&abs(p.y)<.024){vec2 g=fract(vec2((p.x+.05)*80.,(p.y+.024)*83.))-.5;c=mix(vec3(.16),vec3(1.6,1.6,1.5),smoothstep(.45,.2,length(g)));}c+=vec3(1.,.98,.9)*exp(-length(p*vec2(1.,1.4))*14.)*.42*A.w;}
+    if(e<0.&&lk!=6)c=mix(c,low,1.);o=vec4(c,blur);}`,
+    ],
+    ground: [
+      `layout(location=0)in vec2 p;uniform mat4 VP;uniform vec4 G;out vec3 w;out float hh;${NOISE}float hgt(vec2 p){float r=length(p);return G.y*(fb(p*.23+4.)-.42)*1.5*smoothstep(3.6,13.,r)*(1.+r*.03);}void main(){float h=hgt(p);w=vec3(p.x,h,p.y);hh=h;gl_Position=VP*vec4(w,1.);}`,
+      `in vec3 w;in float hh;out vec4 o;uniform mat4 S,TI;uniform sampler2DShadow sh;uniform sampler2D rf,img;uniform vec3 key,L,amb,eye,fogc,col,low,fl[3],flc[3];uniform vec4 G,Z;uniform vec2 res;uniform float fog,blur,foc,far2;uniform vec4 sea;uniform vec3 seac;uniform float tw;
+    ${NOISE}float lit(vec3 n){vec3 q=(S*vec4(w+n*.02,1.)).xyz*.5+.5;if(q.x<0.||q.y<0.||q.x>1.||q.y>1.)return 1.;float a=0.;for(int i=0;i<6;i++)for(int j=0;j<6;j++)a+=texture(sh,vec3(q.xy+(vec2(i,j)-2.5)*.0013,q.z-.0015));return a/36.;}
+    vec3 V0(){return normalize(eye-w);}vec2 vor(vec2 p){vec2 i=floor(p),f=fract(p);float a=9.,b=9.,id=0.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=vec2(x,y),r=g+vec2(h2(i+g),h2(i+g+17.))*.72+.14-f;float d=dot(r,r);if(d<a){b=a;a=d;id=h2(i+g+5.);}else b=min(b,d);}return vec2(sqrt(b)-sqrt(a),id);}
+    float rel(vec2 p,int k){if(k==0)return fb(p*.55)*.5+fb(p*3.)*.05+fb(p*14.)*.008;if(k==1)return fb(p*.8)*.35+sin(p.y*7.+fb(p*1.3)*9.)*.028;if(k==2){return smoothstep(0.,.13,vor(p*1.7).x)*.05+fb(p*9.)*.03;}if(k==3)return fb(p*7.)*.12+fb(p*26.)*.05;if(k==4)return fb(p*20.)*.02;return 0.;}
+    void main(){int k=int(G.x+.5);vec2 p=w.xz;float D=length(eye-w),near=smoothstep(26.,5.,D);vec3 T=(TI*vec4(w,1.)).xyz;float tr=0.,rd=0.;if(k<4&&k!=2){float ax=abs(abs(T.x)-Z.z);tr=smoothstep(.40,.31,ax)*smoothstep(Z.y+.5,Z.y-.4,T.z)*smoothstep(-Z.y-26.,-Z.y-1.,T.z)*(1.-smoothstep(-Z.y-.4,Z.y+.3,T.z)*0.);rd=sin(T.z*21.)*.5+.5;}
+    float E=.03;vec3 n=vec3(0,1,0);if(k<5){float a=rel(p,k),b=rel(p+vec2(E,0),k),c=rel(p+vec2(0,E),k);n=normalize(vec3((a-b)*(k==0?.8:2.),E,(a-c)*(k==0?.8:2.)));n=normalize(mix(vec3(0,1,0),n,near*.8+.2));n.x+=tr*(rd-.5)*.5;n=normalize(n);}
+    vec3 c=col;float g=fb(p*2.3),sp=0.;if(k==0){c*=.86+.2*g;c=mix(c,c*vec3(.72,.8,.93),tr*.55*(.5+.5*rd));vec2 s=p*46.;float r=h2(floor(s));sp=step(.985,r)*smoothstep(.5,.1,length(fract(s)-.5))*near*pow(.5+.5*sin(r*800.+dot(eye.xz,vec2(9.,7.))+D*3.),6.)*1.7;}
+    if(k==1){c*=.78+.4*g;c*=1.-tr*.22*(.4+rd);}if(k==2){vec2 v=vor(p*1.7);c*=(.6+.55*v.y)*mix(.42,1.,smoothstep(.02,.12,v.x))*(.75+.5*fb(p*8.));}if(k==3){float b=fb(p*30.);c*=.55+.75*g*b*1.9+.25*fb(p*.6);c=mix(c,vec3(.3,.22,.13)*(.7+.6*b),tr*.75);}if(k==4){c*=.72+.4*fb(p*24.)*.9+.25*fb(p*.7);float ln=smoothstep(.09,.07,abs(p.x-3.4))*step(.45,fract(p.y*.16));c=mix(c,vec3(.85,.82,.7),ln*.0);}
+    if(k==7)c=texture(img,p*G.w).rgb*(.9+.2*g);
+    vec3 V=normalize(eye-w);float s=lit(vec3(0,1,0)),nl=max(dot(n,L),0.);vec2 q=abs(T.xz)-Z.xy*vec2(.9,.93);float bd=length(max(q,0.))+min(max(q.x,q.y),0.),ao=1.-.62*exp(-max(bd,0.)*1.7);
+    if(k==6){float da=1.-(1.-.55*(1.-s))*ao;o=vec4(vec3(0),0);float f=smoothstep(9.,4.,length(T.xz));o=vec4(0.,0.,0.,da*f);return;}
+    float wa=0.;if(sea.w>.5){float zz=dot(p,sea.xy)+fb(p*.35)*2.4+.25*sin(tw+p.x*.4);wa=smoothstep(sea.z,sea.z+.25,zz);float wetb=smoothstep(sea.z-1.6,sea.z,zz)*(1.-wa);c*=1.-.35*wetb;float ph=zz-sea.z;vec2 wq=p*vec2(1.3,1.3);float wv=fb(wq*.9+vec2(sin(tw),cos(tw))*.35)+.5*fb(wq*2.6-vec2(sin(tw),cos(tw))*.3);vec3 wn=normalize(vec3((wv-.72)*.5,1.,(fb(wq*1.7+9.)-.45)*.5));float ff=pow(1.-max(dot(wn,V0()),0.),4.);vec3 wc=mix(seac*(.75+.5*exp(-ph*.35)),low,ff*.75)*(.8+.45*wv);wc=mix(wc,vec3(1.),smoothstep(.09,.0,abs(ph-.18-.12*sin(p.x*1.3+p.y)))*.85);wc=mix(wc,vec3(1.),smoothstep(.93,1.05,wv)*.5*exp(-ph*.03));c=mix(c,wc,wa);}vec3 r=c*(amb*(.62+.2*n.y)*ao+key*nl*s*1.02);for(int i=0;i<3;i++)r+=c*flc[i]*max(dot(n,normalize(fl[i]-w))*.75+.25,0.)*mix(ao,1.,.3);r+=sp*key*s+pow(max(dot(n,normalize(L+V)),0.),k==0?18.:40.)*key*s*(k==0?.09:k==5?.35:.1);
+    if(G.z>0.){float wet=k==5?1.:k>=7?.8:smoothstep(.35,.62,fb(p*.42+7.))*.85+.15;vec2 u=gl_FragCoord.xy/res+(n.xz)*vec2(.05,.09)*(k==5?.0:1.);float fr=.25+.75*pow(1.-max(V.y,0.),3.);vec4 R=textureLod(rf,u,k==5?1.2+D*.05:2.);vec3 sk=mix(low,fogc,.4);vec3 rr=R.rgb+sk*(1.-min(R.a,1.))*(k==5?.55:.8);r=mix(r,rr,clamp(G.z*fr*wet,0.,.92));r+=R.rgb*G.z*.12*wet;}
+    r=mix(r,fogc,1.-exp(-max(D-foc,0.)*fog));float hz=smoothstep(far2*.45,far2*.97,length(p));r=mix(r,low,hz);float al=G.w<0.?1.-smoothstep(9.,24.,D-foc):1.;o=vec4(r*al,al);if(al>.99)o.a=1.;}`,
+    ],
+    dash: [
+      `layout(location=0)in vec2 c;layout(location=1)in vec3 A;layout(location=2)in vec3 B;layout(location=3)in vec4 C;layout(location=4)in vec4 W;uniform mat4 VP;uniform vec2 res;out vec4 col;out vec3 u;out float len;flat out vec4 k;flat out float LL;void main(){vec4 a=VP*vec4(A,1.),b=VP*vec4(B,1.);col=C;k=W;if(a.w<.15||b.w<.15){gl_Position=vec4(2,2,2,1);return;}vec2 pa=a.xy/a.w*res*.5,pb=b.xy/b.w*res*.5,d=pb-pa;float l=length(d);d=l>.001?d/l:vec2(1,0);LL=l;col.a*=smoothstep(.5,2.6,a.w);float f=VP[1][1]==0.?res.y:res.y*.5*length(vec3(VP[0][1],VP[1][1],VP[2][1]));float ra=W.x*f/a.w,rb=W.y*f/b.w;float mn=.75;if(ra<mn){col.a*=ra/mn;ra=mn;}rb=max(rb,mn*.5);float r=max(ra,rb);float s=c.x;vec2 q=mix(pa,pb,s)+d*(s*2.-1.)*mix(ra,rb,s)+vec2(-d.y,d.x)*c.y*mix(ra,rb,s);float rr=mix(ra,rb,s);u=vec3(s*l+(s*2.-1.)*rr,c.y*rr,rr);len=s;vec4 z=mix(a,b,s);gl_Position=vec4(q/(res*.5)*z.w,z.z,z.w);}`,
+      `in vec4 col;in vec3 u;in float len;flat in vec4 k;flat in float LL;out vec4 o;void main(){float a,y=abs(u.y)/u.z;if(k.w>2.5){a=pow(max(1.-y,0.),1.6)*pow(1.-len,1.4);}else{float d=length(vec2(max(max(-u.x,u.x-LL),0.)/u.z,y));a=pow(max(1.-d,0.),k.w>1.5?1.:1.4)*(k.w>.5&&k.w<1.5?len:1.);if(k.w>1.5)a=min(1.,a*1.7);}vec3 c=col.rgb;if(k.w<1.5)c=mix(c,vec3(1.),a*a*.55*k.z);a*=col.a;o=vec4(c*a,a*(1.-k.z));}`,
+    ],
+    dot: [
+      `layout(location=0)in vec2 c;layout(location=1)in vec3 A;layout(location=2)in vec3 X;layout(location=3)in vec3 Y;layout(location=4)in vec4 C;layout(location=5)in vec2 K;uniform mat4 VP;out vec2 u;out vec4 col;flat out float add;void main(){vec2 q=vec2(c.x*2.-1.,c.y);col=C;add=K.y;u=vec2((K.x+.02+.96*c.x)/12.,.5-.48*c.y);gl_Position=VP*vec4(A+X*q.x+Y*q.y,1.);}`,
+      `in vec2 u;in vec4 col;flat in float add;out vec4 o;uniform sampler2D x;void main(){vec4 t=texture(x,u);float a=t.a*col.a;if(a<.004)discard;o=vec4(t.rgb/max(t.a,.004)*col.rgb*a,a*(1.-add));}`,
+    ],
+    down: [
+      `layout(location=0)in vec2 p;out vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0,1);}`,
+      `in vec2 v;out vec4 o;uniform sampler2D x;uniform vec2 px;uniform float th;void main(){vec4 c=vec4(0);for(int i=0;i<2;i++)for(int j=0;j<2;j++)c+=texture(x,v+(vec2(i,j)*2.-1.)*px);c*=.25;if(th>=0.){float l=max(c.r,max(c.g,c.b));c.rgb=min(c.rgb,vec3(3.))*smoothstep(th,th+.5,l);}o=vec4(c.rgb,1.);}`,
+    ],
+    up: [
+      `layout(location=0)in vec2 p;out vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0,1);}`,
+      `in vec2 v;out vec4 o;uniform sampler2D x;uniform vec2 px;void main(){vec3 c=texture(x,v).rgb*4.;for(int i=0;i<4;i++){float a=float(i)*1.5708;c+=texture(x,v+vec2(cos(a),sin(a))*px*1.6).rgb*2.;c+=texture(x,v+vec2(cos(a+.785),sin(a+.785))*px*2.2).rgb;}o=vec4(c/16.,1.);}`,
+    ],
+    far: [
+      `layout(location=0)in vec2 p;out vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0,1);}`,
+      `in vec2 v;out vec4 o;uniform sampler2D x;uniform vec2 px;uniform float R;void main(){vec4 s=vec4(0);for(int i=0;i<40;i++){float f=float(i),a=f*2.39996,r=sqrt((f+.5)/40.)*R;vec4 c=texture(x,v+vec2(cos(a),sin(a))*r*px);float w=c.a*(1.+2.*smoothstep(.8,1.5,max(c.r,max(c.g,c.b))));s+=vec4(c.rgb*w,w);}o=s.a>.001?vec4(s.rgb/s.a,1.):vec4(0);}`,
+    ],
+    mix: [
+      `layout(location=0)in vec2 p;out vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0,1);}`,
+      `in vec2 v;out vec4 o;uniform sampler2D x,b,f;uniform vec4 G,U;uniform vec2 res;uniform float T;${NOISE}void main(){vec4 s=texture(x,v);vec3 c=s.rgb;if(U.x>0.){vec4 q=texture(f,v);c=mix(c,q.rgb,smoothstep(0.,.75,s.a)*step(.5,q.a));}c+=texture(b,v).rgb*G.x;c=mix(c,vec3(1.)-exp(-(c-.82)*3.2)*.18-0.,step(.82,c));float l=dot(c,vec3(.3,.59,.11));c=max(mix(vec3(l),c,G.z),0.);c=(c-.5)*G.y+.5;c*=vec3(1.+U.y*.16,1.+U.y*.02,1.-U.y*.16);vec2 q=(v-.5)*vec2(res.x/res.y,1.)/max(1.,res.x/res.y)*2.;c*=1.-G.w*smoothstep(.35,1.35,length(q));c+=(h2(gl_FragCoord.xy+T)-.5)*U.z*.12;o=vec4(clamp(c,0.,1.),1.);}`,
+    ],
+  };
+  const M4 = {
+      mul: (a, b) => {
+        const o = new Float32Array(16);
+        for (let c = 0; c < 4; c++)
+          for (let r = 0; r < 4; r++)
+            o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+        return o;
+      },
+      look: (e, t, flip) => {
+        const z = V3.unit(V3.sub(e, t)),
+          x = V3.unit(V3.cross([0, 1, 0], z)),
+          y = V3.cross(z, x),
+          d = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -d(x, e), -d(y, e), -d(z, e), 1]);
+      },
+      persp: (f, a, n, r) => {
+        const k = 1 / Math.tan(f / 2);
+        return new Float32Array([k / a, 0, 0, 0, 0, k, 0, 0, 0, 0, (r + n) / (n - r), -1, 0, 0, (2 * r * n) / (n - r), 0]);
+      },
+      inv: (m) => new Float32Array(new DOMMatrix(Array.from(m)).invertSelf().toFloat64Array()),
+      put: (x, y, z, ry = 0, s = 1) => {
+        const c = Math.cos(ry) * s,
+          n = Math.sin(ry) * s;
+        return new Float32Array([c, 0, -n, 0, 0, s, 0, 0, n, 0, c, 0, x, y, z, 1]);
+      },
+    },
+    linC = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255),
+    mulC = (c, k) => c.map((v) => v * k);
+  function initScene() {
+    if (SC.gl) return true;
+    const c = mk(16),
+      g = c.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    if (!g) return false;
+    SC.gl = g;
+    SC.c = c;
+    g.getExtension('EXT_color_buffer_float') ?? g.getExtension('EXT_color_buffer_half_float');
+    SC.aniso = g.getExtension('EXT_texture_filter_anisotropic');
+    c.addEventListener('webglcontextlost', () => {
+      SC.gl = null;
+      SC.tex.clear();
+      SC.buf.clear();
+      SC.fb = null;
+      SC.tank = null;
+      SC.P = {};
+    });
+    for (const [n, [v, f]] of Object.entries(GLS)) {
+      const P = g.createProgram();
+      for (const [t, s] of [
+        [g.VERTEX_SHADER, v],
+        [g.FRAGMENT_SHADER, f],
+      ]) {
+        const o = g.createShader(t);
+        g.shaderSource(o, HI + s);
+        g.compileShader(o);
+        if (!g.getShaderParameter(o, g.COMPILE_STATUS)) console.error(n, g.getShaderInfoLog(o));
+        g.attachShader(P, o);
+      }
+      g.linkProgram(P);
+      const u = {};
+      for (let i = 0; i < g.getProgramParameter(P, g.ACTIVE_UNIFORMS); i++) {
+        const q = g.getActiveUniform(P, i),
+          k = q.name.replace('[0]', '');
+        u[k] = [g.getUniformLocation(P, q.name), q.type, q.size];
+      }
+      SC.P[n] = { P, u };
+    }
+    const buf = (d) => {
+      const b = g.createBuffer();
+      g.bindBuffer(g.ARRAY_BUFFER, b);
+      g.bufferData(g.ARRAY_BUFFER, d, g.STATIC_DRAW);
+      return b;
+    };
+    SC.quad = buf(new Float32Array([-1, -1, 3, -1, -1, 3]));
+    SC.unit = buf(new Float32Array([0, -1, 1, -1, 1, 1, 0, -1, 1, 1, 0, 1]));
+    SC.flow = g.createBuffer();
+    const R = 120,
+      G = [],
+      pt = (i, j) => {
+        const r = R * (i / 110) ** 2.3,
+          a = (j / 144) * TAU;
+        return [Math.cos(a) * r, Math.sin(a) * r];
+      };
+    for (let i = 0; i < 110; i++)
+      for (let j = 0; j < 144; j++)
+        G.push(...pt(i, j), ...pt(i + 1, j + 1), ...pt(i + 1, j), ...pt(i, j), ...pt(i, j + 1), ...pt(i + 1, j + 1));
+    SC.floor = buf(new Float32Array(G));
+    SC.floorN = G.length / 2;
+    const n = (SC.sn = Math.min(4096, g.getParameter(g.MAX_TEXTURE_SIZE)));
+    SC.sh = g.createTexture();
+    g.bindTexture(g.TEXTURE_2D, SC.sh);
+    g.texStorage2D(g.TEXTURE_2D, 1, g.DEPTH_COMPONENT24, n, n);
+    for (const [k, v] of [
+      [g.TEXTURE_MIN_FILTER, g.LINEAR],
+      [g.TEXTURE_MAG_FILTER, g.LINEAR],
+      [g.TEXTURE_COMPARE_MODE, g.COMPARE_REF_TO_TEXTURE],
+      [g.TEXTURE_COMPARE_FUNC, g.LEQUAL],
+      [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE],
+      [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE],
+    ])
+      g.texParameteri(g.TEXTURE_2D, k, v);
+    SC.sf = g.createFramebuffer();
+    g.bindFramebuffer(g.FRAMEBUFFER, SC.sf);
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.TEXTURE_2D, SC.sh, 0);
+    g.drawBuffers([g.NONE]);
+    const at = mk(1536, 256),
+      x = at.getContext('2d'),
+      cell = (i, f) => {
+        x.save();
+        x.translate(i * 128 + 64, 128);
+        x.beginPath();
+        x.rect(-64, -128, 128, 256);
+        x.clip();
+        x.scale(1, 2);
+        f(x);
+        x.restore();
+      },
+      soft = (r, a) => {
+        const q = x.createRadialGradient(0, 0, 0, 0, 0, r);
+        for (const [k, v] of a) q.addColorStop(k, `rgba(255,255,255,${v})`);
+        x.fillStyle = q;
+        x.beginPath();
+        x.arc(0, 0, r, 0, 7);
+        x.fill();
+      },
+      shp = (p, s = 54) => {
+        x.scale(s, s);
+        x.fillStyle = '#fff';
+        x.fill(typeof p === 'string' ? sq(p) : p, 'evenodd');
+      };
+    cell(0, () => {
+      x.fillStyle = '#fff';
+      x.fillRect(-52, -30, 104, 60);
+    });
+    cell(1, () => {
+      shp(LEAF);
+      x.strokeStyle = '#0005';
+      x.lineWidth = 0.06;
+      x.beginPath();
+      x.moveTo(0, -0.8);
+      x.lineTo(0, 1);
+      for (const k of [-0.4, 0, 0.4]) {
+        x.moveTo(0, k);
+        x.lineTo(0.35, k - 0.25);
+        x.moveTo(0, k);
+        x.lineTo(-0.35, k - 0.25);
+      }
+      x.stroke();
+    });
+    cell(2, () => {
+      x.scale(54, 54);
+      const q = x.createLinearGradient(0, -1, 0, 1);
+      q.addColorStop(0, '#fff');
+      q.addColorStop(1, '#c8c8c8');
+      x.fillStyle = q;
+      x.fill(sq('M0 1C-.7 .5 -.75 -.5 -.15 -.9L0 -.7L.15 -.9C.75 -.5 .7 .5 0 1Z'));
+    });
+    cell(3, () => shp(SHAPES.heart[1]()));
+    cell(4, () => shp(BAT, 58));
+    cell(5, () => shp(ngon(8, 0, 0.22), 60));
+    cell(6, () =>
+      soft(62, [
+        [0, 0.5],
+        [0.35, 0.32],
+        [0.7, 0.1],
+        [1, 0],
+      ]),
+    );
+    cell(7, () => {
+      soft(58, [
+        [0, 0.42],
+        [0.8, 0.5],
+        [0.92, 0.75],
+        [1, 0],
+      ]);
+    });
+    cell(8, () => {
+      x.strokeStyle = '#fff';
+      x.lineWidth = 6;
+      x.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        x.save();
+        x.rotate((i * Math.PI) / 3);
+        x.beginPath();
+        x.moveTo(0, 0);
+        x.lineTo(0, -52);
+        x.moveTo(0, -30);
+        x.lineTo(14, -44);
+        x.moveTo(0, -30);
+        x.lineTo(-14, -44);
+        x.stroke();
+        x.restore();
+      }
+    });
+    cell(9, () => {
+      x.scale(1, 1);
+      const q = x.createLinearGradient(0, -50, 0, 50);
+      q.addColorStop(0, '#ffb04a');
+      q.addColorStop(0.7, '#ffd98a');
+      q.addColorStop(1, '#fff6d8');
+      x.fillStyle = q;
+      x.beginPath();
+      x.moveTo(-30, -48);
+      x.quadraticCurveTo(0, -62, 30, -48);
+      x.lineTo(24, 48);
+      x.lineTo(-24, 48);
+      x.fill();
+    });
+    cell(10, () => shp(SHAPES.diamond?.[1]?.() ?? ngon(4), 50));
+    cell(11, () => {
+      soft(64, [
+        [0, 1],
+        [0.12, 0.75],
+        [0.3, 0.28],
+        [0.6, 0.07],
+        [1, 0],
+      ]);
+    });
+    SC.atlas = at;
+    return true;
+  }
+  const setU = (S, o) => {
+    const g = SC.gl;
+    for (const k in o) {
+      const q = S.u[k];
+      if (!q) continue;
+      const [l, t, n] = q,
+        v = o[k];
+      if (t === g.FLOAT) g.uniform1f(l, v);
+      else if (t === g.FLOAT_VEC2) g.uniform2fv(l, v);
+      else if (t === g.FLOAT_VEC3) g.uniform3fv(l, v);
+      else if (t === g.FLOAT_VEC4) g.uniform4fv(l, v);
+      else if (t === g.FLOAT_MAT4) g.uniformMatrix4fv(l, false, v);
+      else if (t === g.FLOAT_MAT3) g.uniformMatrix3fv(l, false, v);
+      else g.uniform1i(l, v);
+    }
+  };
+  function picTex(c, key = noPic(c)) {
+    const g = SC.gl;
+    let t = SC.tex.get(key);
+    if (t) {
+      t.used = SC.frame;
+      return t.t;
+    }
+    t = { t: g.createTexture(), used: SC.frame };
+    SC.tex.set(key, t);
+    g.bindTexture(g.TEXTURE_2D, t.t);
+    g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE);
+    g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, c);
+    g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    g.generateMipmap(g.TEXTURE_2D);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
+    if (SC.aniso) g.texParameterf(g.TEXTURE_2D, SC.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    return t.t;
+  }
+  function vBuf(key, make) {
+    const g = SC.gl;
+    let b = SC.buf.get(key);
+    if (!b) {
+      const v = make();
+      b = { b: g.createBuffer(), n: v.length / 8 };
+      g.bindBuffer(g.ARRAY_BUFFER, b.b);
+      g.bufferData(g.ARRAY_BUFFER, v, g.STATIC_DRAW);
+      SC.buf.set(key, b);
+    }
+    b.used = SC.frame;
+    return b;
+  }
+  function sweepScene() {
+    const g = SC.gl;
+    for (const [k, t] of SC.tex)
+      if (SC.frame - t.used > 40) {
+        g.deleteTexture(t.t);
+        SC.tex.delete(k);
+      }
+    for (const [k, b] of SC.buf)
+      if (SC.frame - b.used > 40) {
+        g.deleteBuffer(b.b);
+        SC.buf.delete(k);
+      }
+  }
+  function sizeScene(W, H) {
+    // all the pictures the scene is drawn into
+    const g = SC.gl;
+    if (SC.W === W && SC.H === H && SC.fb) return;
+    if (SC.fb) {
+      for (const t of SC.fb.T) g.deleteTexture(t);
+      for (const f of SC.fb.F) g.deleteFramebuffer(f);
+      for (const r of SC.fb.R) g.deleteRenderbuffer(r);
+    }
+    SC.W = W;
+    SC.H = H;
+    SC.c.width = W;
+    SC.c.height = H;
+    const fb = (SC.fb = { T: [], F: [], R: [] }),
+      half = !!(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float')),
+      F = half ? g.RGBA16F : g.RGBA8,
+      S = Math.min(
+        4,
+        g.getParameter(g.MAX_SAMPLES),
+        ...(g.getInternalformatParameter(g.RENDERBUFFER, F, g.SAMPLES)?.[0]
+          ? [g.getInternalformatParameter(g.RENDERBUFFER, F, g.SAMPLES)[0]]
+          : [half ? 0 : 4]),
+      );
+    const pic = (w, h, f = F, lv = 1) => {
+        const t = g.createTexture();
+        g.bindTexture(g.TEXTURE_2D, t);
+        g.texStorage2D(g.TEXTURE_2D, lv, f, w, h);
+        for (const [k, v] of [
+          [g.TEXTURE_MIN_FILTER, lv > 1 ? g.LINEAR_MIPMAP_LINEAR : g.LINEAR],
+          [g.TEXTURE_MAG_FILTER, g.LINEAR],
+          [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE],
+          [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE],
+        ])
+          g.texParameteri(g.TEXTURE_2D, k, v);
+        const o = g.createFramebuffer();
+        g.bindFramebuffer(g.FRAMEBUFFER, o);
+        g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t, 0);
+        fb.T.push(t);
+        fb.F.push(o);
+        return { t, f: o, w, h };
+      },
+      rb = (f, s, w, h, at) => {
+        const r = g.createRenderbuffer();
+        g.bindRenderbuffer(g.RENDERBUFFER, r);
+        s > 1 ? g.renderbufferStorageMultisample(g.RENDERBUFFER, s, f, w, h) : g.renderbufferStorage(g.RENDERBUFFER, f, w, h);
+        g.framebufferRenderbuffer(g.FRAMEBUFFER, at, g.RENDERBUFFER, r);
+        fb.R.push(r);
+      };
+    fb.ms = g.createFramebuffer();
+    fb.F.push(fb.ms);
+    g.bindFramebuffer(g.FRAMEBUFFER, fb.ms);
+    rb(F, S, W, H, g.COLOR_ATTACHMENT0);
+    rb(g.DEPTH_COMPONENT24, S, W, H, g.DEPTH_ATTACHMENT);
+    SC.bad = g.checkFramebufferStatus(g.FRAMEBUFFER) !== g.FRAMEBUFFER_COMPLETE;
+    fb.scene = pic(W, H);
+    const w2 = Math.max(2, W >> 1),
+      h2 = Math.max(2, H >> 1);
+    fb.ref = pic(w2, h2, g.RGBA8, Math.floor(Math.log2(Math.max(w2, h2))) + 1);
+    rb(g.DEPTH_COMPONENT16, 1, w2, h2, g.DEPTH_ATTACHMENT);
+    fb.far = pic(w2, h2);
+    fb.B = [];
+    for (let i = 0, w = w2, h = h2; i < 6 && Math.min(w, h) > 6; i++) {
+      fb.B.push(pic(w, h));
+      w = Math.max(2, w >> 1);
+      h = Math.max(2, h >> 1);
+    }
+  }
+  /* the tank exactly as in the final picture: its textures, metal and 3D objects */
+  async function gatherTank() {
+    live = false;
+    await ready([garage.paint]);
+    const T = {},
+      id = [garage.t, garage.tv, garage.h, garage.hv].join('|');
+    for (const k of ['h', 't']) T[k] = { c: again(await pictureOf(tankId(k))), g: geoFor(k) };
+    const d = await studio.world.deco();
+    T.deco = d?.list ?? [];
+    T.stamp = d?.stamp ?? '';
+    T.id = id;
+    const s = sizeOfGeo(geoFor('h')),
+      G = geoOf(geoFor('h'));
+    T.mount = mountOf({ g: G }).map((v) => v / 100);
+    T.box = [Math.max(-G.low[0], G.high[0]) / 100, Math.max(-G.low[2], G.high[2]) / 100];
+    T.top = T.mount[1] + geoOf(geoFor('t')).high[1] / 100;
+    T.long = geoOf(geoFor('t')).high[2] / 100 + T.mount[2];
+    T.y0 = -G.low[1] / 100;
+    T.no = ++gatherTank.n;
+    if (SC.gl)
+      for (const k of [...SC.tex.keys()])
+        if (String(k).startsWith('tank')) {
+          SC.gl.deleteTexture(SC.tex.get(k).t);
+          SC.tex.delete(k);
+        }
+    SC.tank = T;
+    return T;
+  }
+  gatherTank.n = 0;
+
+  /* ---------- effects of the announcements. Everything repeats after the length of the film, so films loop without a jump ---------- */
+  const FXS = {
+    // name, amount, size, colours
+    fireworks: ['Fireworks', 60, 100, ['#ffd45a', '#ff4f7b', '#59b8ff']],
+    snow: ['Falling snow', 55, 100, ['#ffffff']],
+    confetti: ['Confetti', 50, 100, ['#ffd23c', '#ff3d7f', '#2f9bff']],
+    beams: ['Light beams', 45, 100, ['#ffffff', '#8fc4ff']],
+    fountain: ['Spark fountains', 50, 100, ['#ffcf6b']],
+    glitter: ['Sparkles', 45, 100, ['#fff2b8']],
+    bokeh: ['Soft light dots', 45, 100, ['#ffc873', '#ff7d9c']],
+    mist: ['Ground mist', 45, 100, ['#dfe8f2']],
+    embers: ['Glowing embers', 50, 100, ['#ff8a2a']],
+    hearts: ['Hearts', 40, 100, ['#ff3b6b', '#ff8fb0']],
+    petals: ['Petals', 45, 100, ['#ffb3cf', '#ffd9e6']],
+    leaves: ['Falling leaves', 45, 100, ['#e8862a', '#b83a1c', '#e8c02a']],
+    bats: ['Bats', 40, 100, ['#140c1e']],
+    lanterns: ['Sky lanterns', 45, 100, ['#ffb45a']],
+    rain: ['Rain', 55, 100, ['#bcd2e6']],
+    flakes: ['Big snowflakes', 35, 100, ['#ffffff']],
+  };
+  const fxOff = () => Object.fromEntries(Object.entries(FXS).map(([k, [, , s, c]]) => [k, { n: 0, s, c: [...c] }]));
+  function effects(p, t, C) {
+    // C: camera; gives streaks, small pictures and the flashes that light the tank
+    const D = [],
+      Q = [],
+      F = [],
+      T = p.mo.secs,
+      fx = p.fx,
+      u = t / T,
+      R0 = C.right,
+      U0 = C.up,
+      on = (k) => fx[k]?.n > 0,
+      amt = (k) => fx[k].n / 100,
+      sz = (k) => fx[k].s / 100,
+      cols = (k) => fx[k].c.map(linC),
+      frac = (v) => v - Math.floor(v),
+      dash = (a, b, c, al, wa, wb, add, kind = 0) => D.push(...a, ...b, ...c, al, wa, wb, add, kind),
+      card = (a, X, Y, c, al, cell, add = 0) => Q.push(...a, ...X, ...Y, ...c, al, cell, add),
+      bill = (a, s, c, al, cell, add, rot = 0, sx = 1) => {
+        const cs = Math.cos(rot) * s,
+          sn = Math.sin(rot) * s;
+        card(
+          a,
+          R0.map((v, i) => (v * cs + U0[i] * sn) * sx),
+          U0.map((v, i) => v * cs - R0[i] * sn),
+          c,
+          al,
+          cell,
+          add,
+        );
+      };
+    const back = C.base,
+      away = (ang, d, y) => [Math.sin(back + Math.PI + ang) * d, y, Math.cos(back + Math.PI + ang) * d],
+      wide = p.mo.cam === 'round' ? Math.PI : Math.max(0.2, Math.atan(C.fx) * 0.82);
+    if (on('fireworks')) {
+      const K = cols('fireworks'),
+        life = 2.5,
+        n = Math.max(1, Math.round(((1 + amt('fireworks') * 9) * (p.mo.cam === 'round' ? 2.6 : 1) * T) / life)),
+        S = sz('fireworks');
+      for (let i = 0; i < n; i++) {
+        const r = rngOf('fw' + i + p.seed),
+          t0 = ((i + r() * 0.7) / n) * T,
+          tau = (((t - t0) % T) + T) % T,
+          x = (((i * 0.618 + r() * 0.12) % 1) * 2 - 1) * wide,
+          d = 46 + r() * 22,
+          hy = C.eye[1] + d * Math.tan(C.lo + (C.hi - C.lo) * (0.42 + r() * 0.5)),
+          o = away(x, d, hy),
+          rad = (5.4 + r() * 5) * S,
+          kind = Math.floor(r() * 5),
+          c1 = K[Math.floor(r() * K.length)],
+          c2 = K[Math.floor(r() * K.length)],
+          pre = T - tau;
+        if (pre < 0.95) {
+          const q = pre / 0.95,
+            y = hy - (hy + 2) * q * q,
+            y2 = hy - (hy + 2) * Math.min(1, q + 0.1) ** 2;
+          dash([o[0], y2, o[2]], [o[0], y, o[2]], [1, 0.8, 0.5], 0.8, 0.03, 0.16, 1, 1);
+        }
+        if (tau > life) continue;
+        const N = kind === 3 ? 70 : 170,
+          grow = (s) => rad * (1 - Math.exp(-2.7 * Math.max(0, s))),
+          fall = (s) => -(kind === 1 ? 1.5 : 0.8) * Math.max(0, s) ** 2 * S,
+          tail = kind === 1 ? 0.55 : 0.2,
+          fade = Math.max(0, 1 - tau / life) ** (kind === 1 ? 0.8 : 1.15);
+        if (tau < 0.8) F.push({ p: o, c: c1, v: Math.exp(-tau * 4) * (tau < 0.06 ? tau / 0.06 : 1) });
+        bill(o, rad * 2.4, c1, 0.3 * Math.exp(-tau * 2.6) + 0.06 * fade, 11, 1);
+        if (tau < 0.16) bill(o, rad * 0.8 * (1 - tau / 0.16) + 0.4, [1, 1, 0.95], 0.9, 11, 1);
+        for (let j = 0; j < N; j++) {
+          const y = 1 - (2 * (j + 0.5)) / N,
+            rr = Math.sqrt(1 - y * y),
+            a = j * 2.39996 + i;
+          let v =
+            kind === 2
+              ? [Math.cos((j / N) * TAU), Math.sin((j / N) * TAU) * 0.32 + (r() - 0.5) * 0.05, Math.sin((j / N) * TAU)]
+              : kind === 3
+                ? ((q) => [q[0] * 0.062, q[1] * 0.062, 0])(
+                    ((h) => [16 * Math.sin(h) ** 3, 13 * Math.cos(h) - 5 * Math.cos(2 * h) - 2 * Math.cos(3 * h) - Math.cos(4 * h)])(
+                      (j / N) * TAU,
+                    ),
+                  )
+                : [Math.cos(a) * rr, y, Math.sin(a) * rr];
+          if (kind === 3) v = R0.map((q, k) => q * v[0] + (k === 1 ? v[1] : 0));
+          else {
+            const m = 0.82 + r() * 0.22;
+            v = v.map((q) => q * m);
+          }
+          const g = grow(tau),
+            h = grow(tau - tail),
+            f = fall(tau),
+            f2 = fall(tau - tail),
+            A = v.map((q, k) => o[k] + q * h + (k === 1 ? f2 : 0)),
+            B = v.map((q, k) => o[k] + q * g + (k === 1 ? f : 0)),
+            tw = tau > 1.1 && j % 3 === 0 ? 0.4 + 0.6 * Math.abs(Math.sin(tau * 19 + j)) : 1,
+            c = (kind === 1 ? [1, 0.78, 0.4] : kind === 4 && j % 2 ? c2 : c1).map((v) => v * (1.25 + 1.1 * Math.exp(-tau * 2)));
+          dash(A, B, c, Math.min(1, fade * 1.6, 0.25 + (g / rad) * 1.3) * tw, 0.05, 0.15 * S ** 0.5, 1, 1);
+          if (j % 4 === 0 && fade > 0.15) dash(B, B, [1, 1, 0.92], fade * tw, 0.16, 0.16, 1, 0);
+        }
+      }
+    }
+    const fallers = (k, n, f) => {
+        const N = Math.round(n * amt(k));
+        for (let i = 0; i < N; i++) {
+          const r = rngOf(k + i + p.seed);
+          f(r, i, sz(k));
+        }
+      },
+      boxAt = (r, w = 9, d = 9) => [(r() * 2 - 1) * w, 0, (r() * 2 - 1) * d],
+      drop = (r, H, k) => H * (1 - frac(r() + u * k)),
+      spin = (r, w) => {
+        const a = r() * TAU + u * TAU * Math.round(1 + r() * 3) * (r() > 0.5 ? 1 : -1),
+          b = r() * TAU + u * TAU * Math.round(1 + r() * 3),
+          ca = Math.cos(a),
+          sa = Math.sin(a),
+          cb = Math.cos(b),
+          sb = Math.sin(b);
+        return [[ca * w, sa * w, 0], [-sa * cb * w, ca * cb * w, sb * w], Math.abs(cb) * 0.55 + 0.5];
+      },
+      per = Math.max(1, Math.round(T / 5));
+    if (on('snow')) {
+      const c = cols('snow')[0];
+      fallers('snow', 2600, (r, i, s) => {
+        const a = boxAt(r, 13, 12),
+          H = 8.5,
+          y = drop(r, H, Math.round(per * (1 + r() * 0.9))),
+          w = r() * TAU;
+        a[0] += Math.sin(u * TAU * 2 + w) * 0.22 + C.eye[0] * 0.35;
+        a[2] += Math.cos(u * TAU + w) * 0.2 + C.eye[2] * 0.35;
+        a[1] = y;
+        const q = (0.011 + r() * 0.022) * s;
+        dash(a, a, c, 0.85 * Math.min(1, y * 2) * Math.min(1, (H - y) * 2), q, q, 0.15, 2);
+      });
+      fallers('snow', 26, (r, i, s) => {
+        const y = r(),
+          a = C.eye.map((v, k) => v + C.dir[k] * (1.6 + r() * 1.7)),
+          X = (r() * 2 - 1) * C.fx * 1.2,
+          Y = 1.3 - frac(y + u * per * 2) * 2.6;
+        bill(
+          a.map((v, k) => v + R0[k] * X + U0[k] * Y * C.fy),
+          (0.012 + r() * 0.03) * s,
+          c,
+          0.24 * (1 - (Y / 1.3) ** 4),
+          11,
+          0,
+        );
+      });
+    }
+    if (on('flakes')) {
+      const c = cols('flakes')[0];
+      fallers('flakes', 90, (r, i, s) => {
+        const a = boxAt(r, 8, 7),
+          y = drop(r, 6.5, per);
+        a[1] = y;
+        a[0] += Math.sin(u * TAU + r() * 7) * 0.4;
+        bill(a, (0.05 + r() * 0.09) * s, c, 0.85 * Math.min(1, y, 6.5 - y), 8, 0.1, r() * 7 + u * TAU * (i % 2 ? 1 : -1));
+      });
+    }
+    const rags = (k, cell, n, w, H, slow = 1, al = 1) => {
+      const K = cols(k);
+      fallers(k, n, (r, i, s) => {
+        const a = boxAt(r, 8, 6.5),
+          y = drop(r, H, Math.max(1, Math.round(per * slow * (0.8 + r() * 0.7)))),
+          [X, Y, l] = spin(r, w * (0.7 + r() * 0.6) * s);
+        a[1] = y + 0.02;
+        a[0] += Math.sin(u * TAU * 2 + r() * 7) * 0.3;
+        card(
+          a,
+          X,
+          Y,
+          K[i % K.length].map((v) => v * l),
+          al * Math.min(1, (H - y) * 2, y * 4 + 0.2),
+          cell,
+        );
+      });
+    };
+    if (on('confetti')) rags('confetti', 0, 620, 0.06, 6.5);
+    if (on('petals')) rags('petals', 2, 240, 0.075, 6);
+    if (on('leaves')) rags('leaves', 1, 170, 0.13, 6);
+    if (on('hearts')) {
+      const K = cols('hearts');
+      fallers('hearts', 110, (r, i, s) => {
+        const a = boxAt(r, 6.5, 6),
+          y = 6 - drop(r, 6, per);
+        a[1] = y;
+        a[0] += Math.sin(u * TAU + r() * 7) * 0.35;
+        bill(a, (0.05 + r() * 0.13) * s, K[i % K.length], 0.92 * Math.min(1, y, 6 - y), 3, 0.1, Math.sin(u * TAU + r() * 7) * 0.3);
+      });
+    }
+    if (on('embers')) {
+      const c = cols('embers')[0];
+      fallers('embers', 420, (r, i, s) => {
+        const a = boxAt(r, 7, 7),
+          y = 5 - drop(r, 5, per),
+          w = r() * TAU,
+          f = (z) => [a[0] + Math.sin(z * 1.7 + w) * 0.35, z, a[2] + Math.cos(z * 1.3 + w) * 0.35],
+          q = (0.007 + r() * 0.012) * s;
+        dash(f(Math.max(0, y - 0.1)), f(y), c, (1 - y / 5) * (0.55 + 0.45 * Math.sin(u * TAU * 6 + w)), q * 0.5, q, 1, 0);
+      });
+    }
+    if (on('rain')) {
+      const c = cols('rain')[0];
+      fallers('rain', 1500, (r, i, s) => {
+        const a = boxAt(r, 10, 9),
+          y = drop(r, 8, Math.round(T * 1.6));
+        a[1] = y;
+        dash([a[0] + 0.03, y + 0.5 * s, a[2]], a, c, 0.3, 0.003, 0.006 * s, 0.3, 2);
+        if (i % 5 === 0) {
+          const q = frac(r() + u * Math.round(T * 2));
+          card([a[0], 0.03, a[2]], [q * 0.16, 0, 0], [0, 0, q * 0.16], c, 0.35 * (1 - q), 7, 0.4);
+        }
+      });
+    }
+    if (on('glitter')) {
+      const c = cols('glitter')[0];
+      fallers('glitter', 150, (r, i, s) => {
+        const a = r() * TAU,
+          q = 2.2 + r() * 2.6,
+          y = 0.1 + r() * 3.6,
+          b = Math.max(0, Math.sin(u * TAU * Math.round(1 + r() * 3) + r() * TAU)) ** 5;
+        if (b < 0.02) return;
+        const o = [Math.sin(a) * q, y, Math.cos(a) * q];
+        bill(o, (0.09 + r() * 0.16) * s * b, c, b, 5, 1, 0.2);
+        bill(o, 0.1 * s * b, c, b * 0.5, 11, 1);
+      });
+    }
+    if (on('bokeh')) {
+      const K = cols('bokeh');
+      fallers('bokeh', 70, (r, i, s) => {
+        const x = (r() * 2 - 1) * wide * 1.15,
+          d = 13 + r() * 16,
+          y = C.eye[1] + d * Math.tan(C.lo + (C.hi - C.lo) * (0.2 + r() * 0.7)) + Math.sin(u * TAU + r() * 7) * 0.2;
+        bill(away(x, d, y), (0.18 + r() * 0.5) * s, K[i % K.length], 0.1 + 0.16 * (0.5 + 0.5 * Math.sin(u * TAU * 2 + r() * 7)), 7, 1);
+      });
+    }
+    if (on('mist')) {
+      const c = cols('mist')[0];
+      fallers('mist', 60, (r, i, s) => {
+        const a = r() * TAU + Math.sin(u * TAU + r() * 7) * 0.06,
+          q = 3.4 + r() * 11,
+          b = (1.3 + r() * 2.2) * s;
+        if (Math.cos(a - back) > 0.15) return;
+        bill([Math.sin(a) * q, b * 0.22, Math.cos(a) * q], b, c, 0.3, 6, 0, r() * 7 + Math.sin(u * TAU) * 0.1);
+      });
+    }
+    if (on('beams')) {
+      const K = cols('beams'),
+        n = 2 + Math.round(amt('beams') * 6) * (p.mo.cam === 'round' ? 2 : 1);
+      for (let i = 0; i < n; i++) {
+        const r = rngOf('bm' + i + p.seed),
+          x = (((i + 0.5) / n) * 2 - 1) * wide * 0.95,
+          a = away(x, 17 + r() * 5, -0.3),
+          an = Math.sin(u * TAU + i * 1.9) * 0.32 + x * 0.5,
+          L = 32,
+          b = a.map((v, k) => v + (k === 1 ? Math.cos(an) * L : R0[k] * Math.sin(an) * L));
+        dash(a, b, K[i % K.length], 0.34 * sz('beams') ** 0.3, 0.14, 2.5 * sz('beams'), 1, 3);
+        bill(
+          a.map((v, k) => (k === 1 ? 0.2 : v)),
+          1.1,
+          K[i % K.length],
+          0.5,
+          11,
+          1,
+        );
+      }
+    }
+    if (on('fountain')) {
+      const c = cols('fountain')[0];
+      for (const [q, x] of [
+        [-1, -1],
+        [1, 1],
+      ].entries()) {
+        const o = [
+          Math.sin(back + Math.PI / 2) * x[0] * 3.4 + Math.sin(back) * -0.6,
+          0.05,
+          Math.cos(back + Math.PI / 2) * x[0] * 3.4 + Math.cos(back) * -0.6,
+        ];
+        F.push({ p: [o[0], 1.5, o[2]], c, v: 0.22 * amt('fountain') + 0.06 * Math.sin(u * TAU * 9 + q) });
+        bill([o[0], 0.5, o[2]], 1.6, c, 0.4, 11, 1);
+        fallers('fountain', 420, (r, i, s) => {
+          const life = 0.75 + r() * 0.5,
+            k = Math.max(1, Math.round(T / life)),
+            f = (frac(r() + u * k) * T) / k,
+            a = r() * TAU,
+            sp = r() ** 1.3 * 1.15,
+            vy = (4.6 + r() * 2.2) * s ** 0.5,
+            P = (z) => [o[0] + Math.cos(a) * sp * z, 0.05 + vy * z - 4.9 * z * z, o[2] + Math.sin(a) * sp * z],
+            y = P(f);
+          if (y[1] < 0) return;
+          dash(P(Math.max(0, f - 0.06)), y, c, 1 - f / 1.6, 0.004, 0.012 * s, 1, 1);
+        });
+      }
+    }
+    if (on('lanterns')) {
+      const c = cols('lanterns')[0];
+      fallers('lanterns', 60, (r, i, s) => {
+        const x = (r() * 2 - 1) * wide * 1.1,
+          d = 11 + r() * 38,
+          z = r(),
+          lo = C.eye[1] + d * Math.tan(C.lo),
+          hi = C.eye[1] + d * Math.tan(C.hi) + 1,
+          y = Math.max(0.5, lo) + (hi - Math.max(0.5, lo)) * frac(z + u * (T > 9 ? 1 : 0) + Math.sin(u * TAU + z * 9) * 0.012),
+          a = away(x, d, y),
+          q = 0.3 * s * (0.8 + r() * 0.5);
+        bill(a, q * 3.2, c, 0.35, 11, 1);
+        bill(
+          a,
+          q,
+          c.map((v, k) => 0.35 + v * 0.75),
+          0.96,
+          9,
+          0,
+          Math.sin(u * TAU + i) * 0.08,
+        );
+      });
+    }
+    if (on('bats')) {
+      const c = cols('bats')[0];
+      fallers('bats', 34, (r, i, s) => {
+        const x = (r() * 2 - 1) * wide * 1.1,
+          d = 9 + r() * 22,
+          a = away(
+            x + Math.sin(u * TAU + r() * 7) * 0.06,
+            d,
+            C.eye[1] + d * Math.tan(C.lo + (C.hi - C.lo) * (0.45 + r() * 0.5)) + Math.sin(u * TAU * 2 + i) * 0.3,
+          ),
+          fl = 0.55 + 0.45 * Math.abs(Math.sin((u * TAU * Math.round(T * 1.5)) / 1 + r() * 7));
+        bill(a, (0.35 + r() * 0.5) * s, c, 1, 4, 0, Math.sin(i * 7) * 0.35, fl);
+      });
+    }
+    F.sort((a, b) => b.v - a.v);
+    return { D: new Float32Array(D), Q: new Float32Array(Q), F: F.slice(0, 3) };
+  }
+
+  /* ---------- skies, grounds, light and the picture itself ---------- */
+  const SKIES = {
+      // name, top, middle, horizon, sun or moon [side, height, size, colour, moon?], stars, clouds, cloud colour, aurora, key light, light from the sky, light from behind, side and height of the light
+      night: [
+        'Clear night',
+        '#050a1f',
+        '#122354',
+        '#3f5a92',
+        [38, 24, 3.2, '#e8eeff', 1],
+        70,
+        22,
+        '#2b3b66',
+        0,
+        '#b9ccff',
+        '#6b80b8',
+        '#7fb0ff',
+        -40,
+        48,
+      ],
+      aurora: [
+        'Northern lights',
+        '#03081a',
+        '#0a2038',
+        '#1e4a5c',
+        [0, 0, 0, '#ffffff', 0],
+        80,
+        0,
+        '#1c3040',
+        90,
+        '#b8e6e0',
+        '#5c8a98',
+        '#5cffb8',
+        -35,
+        50,
+      ],
+      dusk: [
+        'Blue evening',
+        '#16245c',
+        '#4a5ea8',
+        '#f0a882',
+        [-30, 3, 2.6, '#ffd9a8', 0],
+        25,
+        42,
+        '#7a6a9c',
+        0,
+        '#ffd0a8',
+        '#7c86c4',
+        '#ff9d6c',
+        -48,
+        32,
+      ],
+      sunset: [
+        'Sunset',
+        '#3a4a8c',
+        '#e07a5a',
+        '#ffc77a',
+        [22, 7, 3.6, '#fff0c0', 0],
+        0,
+        50,
+        '#d8685c',
+        0,
+        '#ffc890',
+        '#a07c98',
+        '#ffb05c',
+        -52,
+        30,
+      ],
+      day: [
+        'Sunny day',
+        '#2a74d0',
+        '#6cb2ec',
+        '#d4ecfa',
+        [-46, 40, 3, '#ffffff', 0],
+        0,
+        46,
+        '#ffffff',
+        0,
+        '#fff4dc',
+        '#a4c0dc',
+        '#ffffff',
+        -42,
+        52,
+      ],
+      winter: [
+        'Winter day',
+        '#7ea4cc',
+        '#b4cce2',
+        '#e8f0f6',
+        [30, 18, 3, '#fffaf0', 0],
+        0,
+        62,
+        '#f4f8fc',
+        0,
+        '#fff2e0',
+        '#b8cce0',
+        '#ffffff',
+        -40,
+        42,
+      ],
+      storm: [
+        'Storm',
+        '#1a2028',
+        '#3a444e',
+        '#76828a',
+        [0, 0, 0, '#ffffff', 0],
+        0,
+        96,
+        '#4e5a64',
+        0,
+        '#c8d4dc',
+        '#7a8894',
+        '#bcd4e4',
+        -38,
+        46,
+      ],
+      spooky: [
+        'Halloween night',
+        '#120824',
+        '#3c1450',
+        '#e0662a',
+        [-19, 11, 5, '#ffcf8a', 1],
+        30,
+        46,
+        '#45204e',
+        0,
+        '#ffb078',
+        '#7a5a98',
+        '#ff7a2a',
+        -40,
+        40,
+      ],
+      party: [
+        'Party night',
+        '#12062e',
+        '#46107a',
+        '#e83c98',
+        [0, 0, 0, '#ffffff', 0],
+        40,
+        26,
+        '#5c2290',
+        0,
+        '#ffd8f0',
+        '#8a68b8',
+        '#ff5cc8',
+        -40,
+        46,
+      ],
+      fire: [
+        'Battle sky',
+        '#1c1210',
+        '#5c2a1c',
+        '#f08a3c',
+        [16, 5, 3.4, '#ffd890', 0],
+        0,
+        88,
+        '#4c2e26',
+        0,
+        '#ffc088',
+        '#8a6a5c',
+        '#ff8030',
+        -44,
+        36,
+      ],
+      studio: [
+        'Photo studio',
+        '#1c222a',
+        '#3c4650',
+        '#8a98a4',
+        [0, 0, 0, '#ffffff', 0],
+        0,
+        0,
+        '#ffffff',
+        0,
+        '#ffffff',
+        '#a8b0b8',
+        '#d8e8ff',
+        -40,
+        50,
+      ],
+    },
+    LANDS = {
+      none: ['Nothing', 0],
+      peaks: ['Mountains', 1, '#4c566a'],
+      city: ['City', 2, '#1a2238'],
+      forest: ['Forest', 3, '#22382e'],
+      hills: ['Hills', 4, '#4a6a3c'],
+      castle: ['Haunted castle', 5, '#1c1228'],
+      sea: ['Sea', 6, '#1c5c88'],
+      arena: ['Stadium', 7, '#1a7a3c'],
+    },
+    GROUNDS = {
+      snow: ['Snow', 0, '#eef4fc', 0],
+      sand: ['Sand', 1, '#dcb87c', 0],
+      stone: ['Stone', 2, '#8c9098', 25],
+      grass: ['Grass', 3, '#5c8c34', 0],
+      road: ['Road', 4, '#585c62', 45],
+      floor: ['Glossy floor', 5, '#2a2e38', 80],
+      pic: ['My picture', 7, '#ffffff', 0],
+      shade: ['Only the shadow', 6, '#ffffff', 0],
+    };
+  const LIGHT0 = {
+    side: -40,
+    high: 48,
+    key: '#fff4dc',
+    keyP: 100,
+    amb: '#a4c0dc',
+    ambP: 100,
+    rim: '#ffffff',
+    rimP: 55,
+    mood: 25,
+    spk: 100,
+    tint: 1,
+  };
+  const CAM0 = { yaw: 34, pitch: 9, z: 100, x: 0, y: -16, tur: 0, lens: 30 };
+  const lightOf = (k) => {
+    const q = SKIES[k];
+    return { key: q[9], amb: q[10], rim: q[11], side: q[12], high: q[13] };
+  };
+  const rad = (d) => (d * Math.PI) / 180,
+    easeIO = (v) => (v < 0.5 ? 2 * v * v : 1 - (2 - 2 * v) ** 2 / 2),
+    dirOf = (side, high, base) => {
+      const a = rad(side) + base,
+        h = rad(high);
+      return [Math.sin(a) * Math.cos(h), Math.sin(h), Math.cos(a) * Math.cos(h)];
+    };
+  const MOVES = { still: 'Still', sway: 'Gentle swing', push: 'Come closer', pull: 'Move away', round: 'All around', rise: 'Fly down' };
+  function cameraOf(p, t, W, H, T) {
+    const c = p.cam,
+      u = clamp(t / p.mo.secs, 0, 1),
+      k = p.mo.k / 100,
+      m = p.mo.cam,
+      base = rad(c.yaw);
+    let yaw = base,
+      pitch = rad(c.pitch),
+      far = 1;
+    if (m === 'sway') {
+      yaw += Math.sin(u * TAU) * 0.3 * k;
+      pitch += Math.sin(u * TAU + 1) * 0.035 * k;
+      far -= 0.06 * k * Math.cos(u * TAU);
+    }
+    if (m === 'push') far = 1 + 0.75 * k * (1 - easeIO(u));
+    if (m === 'pull') far = 1 + 0.75 * k * easeIO(u);
+    if (m === 'round') yaw += u * TAU;
+    if (m === 'rise') {
+      const q = (1 - easeIO(Math.min(1, u * 1.25))) * k;
+      pitch += 0.62 * q;
+      far += 0.5 * q;
+    }
+    const a = W / H,
+      f = Math.tan(rad(c.lens) / 2) * Math.max(1, 1.62 / a),
+      D = ((((Math.hypot(T.box[0], T.box[1]) * 1.02) / Math.tan(rad(c.lens) / 2)) * 100) / c.z) * far,
+      to = [0, T.top * 0.46, 0];
+    pitch = clamp(pitch, -0.12, 1.45);
+    const eye = [
+        to[0] + Math.sin(yaw) * Math.cos(pitch) * D,
+        Math.max(0.14, to[1] + Math.sin(pitch) * D),
+        to[2] + Math.cos(yaw) * Math.cos(pitch) * D,
+      ],
+      V = M4.look(eye, to),
+      P = M4.persp(Math.atan(f) * 2, a, 0.08, 420),
+      sx = c.x / 50,
+      sy = c.y / 50;
+    P[8] = -sx;
+    P[9] = -sy;
+    const VP = M4.mul(P, V),
+      dir = V3.unit(V3.sub(to, eye)),
+      tilt = Math.asin(-dir[1]);
+    return {
+      eye,
+      to,
+      V,
+      P,
+      VP,
+      base,
+      dir,
+      right: [V[0], V[4], V[8]],
+      up: [V[1], V[5], V[9]],
+      fx: f * a,
+      fy: f,
+      D,
+      lo: Math.max(0.03, Math.atan((-1 - sy) * f) - tilt),
+      hi: Math.max(0.2, Math.atan((1 - sy) * f) - tilt),
+    };
+  }
+  /* everything that stands in the scene: [vertices, picture, place, unlit, holes, both sides] */
+  const worldParts = (o) => {
+    const q = { ...OBJ0(), ...o, on: 'g', at: '' },
+      b = bakeObj(q, null);
+    if (!b) return null;
+    b.low ??= boundsOf(b)[0][1] - q.y;
+    return b;
+  };
+  function partsIn(p, T) {
+    const L = [],
+      hull = M4.put(0, T.y0 - (p.gr.k === 'snow' ? 0.035 : 0), 0, 0, 0.01),
+      tur = M4.mul(M4.put(0, T.y0 - (p.gr.k === 'snow' ? 0.035 : 0), 0), M4.mul(M4.put(...T.mount), M4.put(0, 0, 0, rad(p.cam.tur), 0.01)));
+    for (const k of ['h', 't'])
+      L.push({
+        b: () => vBuf('g' + T[k].g, () => softData(geoOf(T[k].g).parts.flatMap((q) => q.tri))),
+        x: () => picTex(T[k].c, 'tank' + k),
+        m: k === 'h' ? hull : tur,
+        cull: 1,
+      });
+    for (const q of T.deco)
+      L.push({
+        b: () =>
+          vBuf('d' + T.no + '/' + T.deco.indexOf(q), () => {
+            const n = q.v.reduce((a, v) => a + v.length, 0),
+              v = new Float32Array(n);
+            let at = 0;
+            for (const z of q.v) {
+              v.set(z, at);
+              at += z.length;
+            }
+            return v;
+          }),
+        x: () => picTex(q.pic),
+        m: q.on === 't' ? tur : hull,
+        e: q.e,
+        cut: q.cut,
+      });
+    for (const o of p.D)
+      if (!o.hide) {
+        const b = worldParts(o);
+        if (!b) {
+          L.wait = 1;
+          continue;
+        }
+        for (const q of b)
+          L.push({
+            b: () => vBuf('o' + q.no, () => q.v),
+            x: () => picTex(q.pic),
+            m: M4.put(0, -b.low / 100, 0, 0, 0.01),
+            e: q.e,
+            cut: q.cut,
+            o,
+          });
+      }
+    return L;
+  }
+  const skyU = (p, u, C, sun, blur, im, pan) => {
+    const S = p.sky;
+    return {
+      I: M4.inv(C.VP),
+      eye: C.eye,
+      pan,
+      top: linC(S.top),
+      mid: linC(S.mid),
+      low: linC(S.low),
+      sun,
+      sunc: linC(S.sunc),
+      cloudc: linC(S.cc),
+      au1: linC(S.a1),
+      au2: linC(S.a2),
+      land: linC(S.lc),
+      rimc: linC(p.li.rim),
+      A: [S.stars / 100, S.clouds / 100, S.aurora / 100, S.lk / 100],
+      B: [rad(S.size), S.moon ? 1 : 0, S.size > 0 ? 1 : 0, LANDS[S.land][1]],
+      T: [u * TAU, u * TAU, Math.sin(Math.atan(C.eye[1] / 116)), Math.round(p.mo.secs * 2) * u],
+      base: C.base,
+      blur,
+      img: 0,
+      im: [im ? 1 : 0, ...(im ?? [1, 1]), S.pb / 100],
+    };
+  };
+  function skyRound(p, t, W, H) {
+    // the whole sky in one picture, for Blender
+    const g = SC.gl,
+      C = cameraOf(p, t, 16, 9, SC.tank),
+      s = SC.P.sky;
+    SC.W = 0;
+    SC.c.width = W;
+    SC.c.height = H;
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
+    g.viewport(0, 0, W, H);
+    g.disable(g.DEPTH_TEST);
+    g.disable(g.BLEND);
+    g.disable(g.CULL_FACE);
+    g.useProgram(s.P);
+    for (let i = 0; i < 6; i++) {
+      g.disableVertexAttribArray(i);
+      g.vertexAttribDivisor(i, 0);
+    }
+    g.bindBuffer(g.ARRAY_BUFFER, SC.quad);
+    g.enableVertexAttribArray(0);
+    g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+    g.activeTexture(g.TEXTURE0);
+    g.bindTexture(g.TEXTURE_2D, picTex(SC.atlas, 'atlas'));
+    setU(s, skyU(p, t / p.mo.secs, C, dirOf(p.sky.sx, p.sky.sy, C.base + Math.PI), 0, null, 1));
+    g.drawArrays(g.TRIANGLES, 0, 3);
+    return again(SC.c);
+  }
+  function shoot(p, t, W, H) {
+    // draws one moment of the scene on SC.c
+    const T = SC.tank;
+    if (!T || !initScene()) return null;
+    const g = SC.gl;
+    SC.frame = (SC.frame ?? 0) + 1;
+    sizeScene(W, H);
+    if (SC.bad) return null;
+    const C = cameraOf(p, t, W, H, T),
+      fb = SC.fb,
+      li = p.li,
+      S = p.sky,
+      sk = SKIES[S.k],
+      u = t / p.mo.secs,
+      L = partsIn(p, T),
+      fx = effects(p, t, C),
+      base = C.base,
+      back = base + Math.PI;
+    SC.wait = L.wait;
+    SC.C = C;
+    const sun = dirOf(S.sx, S.sy, back),
+      Ld = dirOf(li.side, li.high, base),
+      key = mulC(linC(li.key), li.keyP / 100),
+      amb = mulC(linC(li.amb), li.ambP / 100),
+      rim = mulC(linC(li.rim), (li.rimP / 100) * 1.5),
+      low = linC(S.low),
+      fogc = low,
+      fog = (p.fog / 100) ** 2 * 0.09,
+      foc = Math.max(0.1, C.D - T.box[1] * 0.6),
+      blur = p.lk.blur > 0 ? 1 : 0;
+    const c = 9,
+      lv = M4.look(mulC(Ld, 20), [0, 0, 0]),
+      SM = M4.mul(new Float32Array([1 / c, 0, 0, 0, 0, 1 / c, 0, 0, 0, 0, -1 / 20, 0, 0, 0, -1, 1]), lv),
+      fl = [],
+      flc = [];
+    for (let i = 0; i < 3; i++) {
+      const q = fx.F[i];
+      fl.push(...(q?.p ?? [0, 9, 0]));
+      flc.push(...(q ? mulC(q.c, q.v * 0.42) : [0, 0, 0]));
+    }
+    const use = (n) => {
+        const s = SC.P[n];
+        g.useProgram(s.P);
+        return s;
+      },
+      tex = (i, t) => {
+        g.activeTexture(g.TEXTURE0 + i);
+        g.bindTexture(g.TEXTURE_2D, t);
+      },
+      vert = (b) => {
+        g.bindBuffer(g.ARRAY_BUFFER, b);
+        for (let i = 0; i < 6; i++) {
+          g.disableVertexAttribArray(i);
+          g.vertexAttribDivisor(i, 0);
+        }
+      },
+      full = () => {
+        vert(SC.quad);
+        g.enableVertexAttribArray(0);
+        g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+        g.drawArrays(g.TRIANGLES, 0, 3);
+      },
+      solid = (q) => {
+        const b = q.b();
+        vert(b.b);
+        for (const [i, n, o] of [
+          [0, 3, 0],
+          [1, 3, 12],
+          [2, 2, 24],
+        ]) {
+          g.enableVertexAttribArray(i);
+          g.vertexAttribPointer(i, n, g.FLOAT, false, 32, o);
+        }
+        return b.n;
+      };
+    for (const q of L) {
+      q.t = q.x();
+      q.b();
+    }
+    let own = null;
+    if (S.img && PIX[S.img]) own = picTex(PIX[S.img]);
+    const gp = p.gr.k === 'pic' && PIX[p.gr.img] ? picTex(PIX[p.gr.img]) : null;
+    // shadows
+    g.bindFramebuffer(g.FRAMEBUFFER, SC.sf);
+    g.viewport(0, 0, SC.sn, SC.sn);
+    g.depthMask(true);
+    g.clearDepth(1);
+    g.clear(g.DEPTH_BUFFER_BIT);
+    g.enable(g.DEPTH_TEST);
+    g.depthFunc(g.LEQUAL);
+    g.disable(g.BLEND);
+    g.disable(g.CULL_FACE);
+    g.enable(g.POLYGON_OFFSET_FILL);
+    g.polygonOffset(1.5, 3);
+    let P = use('depth');
+    setU(P, { S: SM, x: 0 });
+    for (const q of L) {
+      if (q.e && !q.cut) continue;
+      tex(0, q.t);
+      setU(P, { M: q.m, cut: q.cut ? 0.4 : 0 });
+      g.drawArrays(g.TRIANGLES, 0, solid(q));
+    }
+    g.disable(g.POLYGON_OFFSET_FILL);
+    const flow = (n, d, w, vp, res) => {
+      if (!d.length) return;
+      const s = use(n);
+      g.enable(g.BLEND);
+      g.blendFuncSeparate(g.ONE, g.ONE_MINUS_SRC_ALPHA, g.ZERO, g.ONE);
+      g.depthMask(false);
+      g.disable(g.CULL_FACE);
+      vert(SC.unit);
+      g.enableVertexAttribArray(0);
+      g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+      g.bindBuffer(g.ARRAY_BUFFER, SC.flow);
+      g.bufferData(g.ARRAY_BUFFER, d, g.STREAM_DRAW);
+      let o = 0;
+      w.forEach((k, i) => {
+        g.enableVertexAttribArray(i + 1);
+        g.vertexAttribPointer(i + 1, k, g.FLOAT, false, w.reduce((a, b) => a + b) * 4, o);
+        g.vertexAttribDivisor(i + 1, 1);
+        o += k * 4;
+      });
+      setU(s, { VP: vp, res, x: 0 });
+      if (n === 'dot') tex(0, picTex(SC.atlas, 'atlas'));
+      g.drawArraysInstanced(g.TRIANGLES, 0, 6, d.length / w.reduce((a, b) => a + b));
+      g.depthMask(true);
+      g.disable(g.BLEND);
+      for (let i = 0; i < 6; i++) g.vertexAttribDivisor(i, 0);
+    };
+    const things = (vp, ref) => {
+      P = use('solid');
+      tex(1, SC.sh);
+      setU(P, {
+        x: 0,
+        sh: 1,
+        S: SM,
+        VP: vp,
+        V3: [C.V[0], C.V[1], C.V[2], C.V[4], C.V[5], C.V[6], C.V[8], C.V[9], C.V[10]],
+        key,
+        L: Ld,
+        amb,
+        rim,
+        eye: C.eye,
+        fogc,
+        fl,
+        flc,
+        mood: li.mood / 100,
+        fog: fog,
+        ref: ref ? 1 : 0,
+        blur,
+        foc,
+        spk: li.spk / 100,
+      });
+      g.enable(g.DEPTH_TEST);
+      g.cullFace(ref ? g.FRONT : g.BACK);
+      for (const q of L) {
+        tex(0, q.t);
+        q.cull ? g.enable(g.CULL_FACE) : g.disable(g.CULL_FACE);
+        setU(P, { M: q.m, K: [q.e ? 1 : 0, q.cut ? 1 : 0, q.cull ? 0 : 1, 1 + (p.lk.glow / 100) * 0.8] });
+        g.drawArrays(g.TRIANGLES, 0, solid(q));
+      }
+      g.disable(g.CULL_FACE);
+    };
+    // mirror picture for wet and glossy ground
+    const gk = GROUNDS[p.gr.k][1],
+      wet = gk === 6 ? 0 : p.gr.wet / 100;
+    if (wet > 0) {
+      const w = fb.ref.w,
+        h = fb.ref.h,
+        vp = M4.mul(C.VP, new Float32Array([1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
+      g.bindFramebuffer(g.FRAMEBUFFER, fb.ref.f);
+      g.viewport(0, 0, w, h);
+      g.clearColor(0, 0, 0, 0);
+      g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
+      things(vp, 1);
+      flow('dash', fx.D, [3, 3, 4, 4], vp, [w, h]);
+      flow('dot', fx.Q, [3, 3, 3, 4, 2], vp);
+      g.activeTexture(g.TEXTURE2);
+      g.bindTexture(g.TEXTURE_2D, fb.ref.t);
+      g.generateMipmap(g.TEXTURE_2D);
+    }
+    // the scene
+    g.bindFramebuffer(g.FRAMEBUFFER, fb.ms);
+    g.viewport(0, 0, W, H);
+    g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
+    g.disable(g.DEPTH_TEST);
+    g.depthMask(false);
+    P = use('sky');
+    const ln = LANDS[S.land],
+      iw = own ? PIX[S.img] : null,
+      ia = iw ? iw.width / iw.height : 1,
+      sa = W / H,
+      fit = 100 / S.pz;
+    if (own) tex(0, own);
+    setU(P, skyU(p, u, C, sun, blur, own ? [ia > sa ? sa / ia : 1, ia > sa ? 1 : ia / sa].map((v) => v * fit) : null, 0));
+    full();
+    g.depthMask(true);
+    g.enable(g.DEPTH_TEST);
+    const tw = T.box[0] * 0.8;
+    P = use('ground');
+    vert(SC.floor);
+    g.enableVertexAttribArray(0);
+    g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+    tex(1, SC.sh);
+    tex(2, fb.ref.t);
+    tex(3, gp ?? picTex(SC.atlas, 'atlas'));
+    const fades = own && gk !== 6;
+    if (fades || gk === 6) {
+      g.enable(g.BLEND);
+      g.blendFuncSeparate(g.ONE, g.ONE_MINUS_SRC_ALPHA, g.ZERO, g.ONE_MINUS_SRC_ALPHA);
+    }
+    setU(P, {
+      VP: C.VP,
+      G: [gk === 7 && !gp ? 2 : gk, gk === 5 ? 0 : (p.gr.hills / 100) * 1.6, wet, fades ? -1 : gk === 7 ? 1 / ((p.gr.size / 100) * 4) : 0],
+      Z: [T.box[0], T.box[1], tw, 0],
+      S: SM,
+      TI: M4.put(0, 0, 0),
+      sh: 1,
+      rf: 2,
+      img: 3,
+      key,
+      L: Ld,
+      amb,
+      eye: C.eye,
+      fogc,
+      col: linC(p.gr.c),
+      low,
+      fl,
+      flc,
+      res: [W, H],
+      fog,
+      blur,
+      foc,
+      far2: gk === 5 && !ln[1] ? 46 : 118,
+      sea: [Math.sin(back), Math.cos(back), 9, ln[1] === 6 ? 1 : 0],
+      seac: linC(S.lc),
+      tw: u * TAU,
+    });
+    g.drawArrays(g.TRIANGLES, 0, SC.floorN);
+    g.disable(g.BLEND);
+    things(C.VP, 0);
+    flow('dash', fx.D, [3, 3, 4, 4], C.VP, [W, H]);
+    flow('dot', fx.Q, [3, 3, 3, 4, 2], C.VP);
+    g.bindFramebuffer(g.READ_FRAMEBUFFER, fb.ms);
+    g.bindFramebuffer(g.DRAW_FRAMEBUFFER, fb.scene.f);
+    g.blitFramebuffer(0, 0, W, H, 0, 0, W, H, g.COLOR_BUFFER_BIT, g.NEAREST);
+    g.disable(g.DEPTH_TEST);
+    g.disable(g.CULL_FACE);
+    g.disable(g.BLEND);
+    // glow, soft background, colours
+    const pass = (n, to, from, o) => {
+      const s = use(n);
+      g.bindFramebuffer(g.FRAMEBUFFER, to.f);
+      g.viewport(0, 0, to.w, to.h);
+      tex(0, from.t);
+      setU(s, { x: 0, px: [1 / from.w, 1 / from.h], ...o });
+      full();
+    };
+    fb.B.forEach((b, i) => pass('down', b, i ? fb.B[i - 1] : fb.scene, { th: i ? -1 : 1 }));
+    g.enable(g.BLEND);
+    g.blendFunc(g.ONE, g.ONE);
+    for (let i = fb.B.length - 1; i > 0; i--) pass('up', fb.B[i - 1], fb.B[i], {});
+    g.disable(g.BLEND);
+    if (blur) pass('far', fb.far, fb.scene, { R: ((p.lk.blur / 100) * H) / 45 });
+    P = use('mix');
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
+    g.viewport(0, 0, W, H);
+    tex(0, fb.scene.t);
+    tex(1, fb.B[0].t);
+    tex(2, fb.far.t);
+    setU(P, {
+      x: 0,
+      b: 1,
+      f: 2,
+      G: [(p.lk.glow / 100) * 0.13, p.lk.con / 100, p.lk.sat / 100, p.lk.edge / 100],
+      U: [blur, p.lk.warm / 100, p.lk.grain / 100, 0],
+      res: [W, H],
+      T: Math.round(t * 30) % 97,
+    });
+    full();
+    if (SC.frame % 60 === 0) sweepScene();
+    return SC.c;
+  }
+  /* ---------- words, pictures and signs on top ---------- */
+  const PF = [['Poster', '700 100px "Barlow Condensed","Bahnschrift","Arial Narrow",sans-serif'], ...FNT],
+    STY = {
+      plain: 'One colour',
+      gold: 'Gold',
+      silver: 'Silver',
+      ice: 'Ice',
+      fire: 'Fire',
+      neon: 'Neon',
+      party: 'Many colours',
+      spooky: 'Spooky',
+      sticker: 'Sticker',
+      soft: 'Soft light',
+    },
+    COMES = {
+      none: 'Always there',
+      fade: 'Appear',
+      rise: 'Rise up',
+      pop: 'Pop',
+      slide: 'Slide in',
+      letters: 'Letter by letter',
+      count: 'After 3, 2, 1',
+      beat: 'Beat',
+    };
+  const LAY0 = {
+    text: {
+      k: 'text',
+      id: '',
+      t: 'TEXT',
+      f: 0,
+      st: 'plain',
+      c: '#ffffff',
+      x: 50,
+      y: 12,
+      s: 12,
+      w: 92,
+      gap: 2,
+      rot: 0,
+      op: 100,
+      snow: 0,
+      sh: 60,
+      an: 'fade',
+      at: 0,
+      up: 1,
+    },
+    pic: { k: 'pic', id: '', img: '', x: 86, y: 14, s: 18, rot: 0, op: 100, sh: 30, an: 'fade', at: 0 },
+    icon: { k: 'icon', id: '', ic: 'star', c: '#ffd23c', x: 50, y: 50, s: 14, rot: 0, op: 100, sh: 30, an: 'fade', at: 0 },
+    shape: { k: 'shape', id: '', s2: 'rounded', c: '#0b1220', x: 50, y: 88, s: 16, wide: 340, rot: 0, op: 62, sh: 0, an: 'fade', at: 0 },
+    card: { k: 'card', id: '', x: 84, y: 76, s: 34, rot: 0, op: 100, sh: 40, an: 'fade', at: 0 },
+  };
+  const wordPics = new Map();
+  function wordPic(l, text, px, maxW, only) {
+    // one text, drawn with its style
+    const key = JSON.stringify([
+      l.f,
+      l.st,
+      l.c,
+      l.gap,
+      l.snow,
+      text,
+      Math.round(px),
+      Math.round(maxW),
+      l.up,
+      l.sh,
+      only ?? 'all',
+      SC.fonts,
+    ]);
+    if (wordPics.has(key)) return wordPics.get(key);
+    const lines = (l.up ? text.toLocaleUpperCase() : text).split('\n').slice(0, 6);
+    meter.font = PF[l.f][1];
+    const gap = l.gap,
+      wide = Math.max(1, ...lines.map((q) => [...q].reduce((a, c) => a + meter.measureText(c).width + gap, -gap)));
+    let k = px / 100;
+    if (wide * k > maxW) k = maxW / wide;
+    const LH = 96,
+      pad = 42,
+      w = Math.ceil((wide + pad * 2) * k),
+      h = Math.ceil((lines.length * LH + pad * 2) * k),
+      c = mk(Math.max(2, w), Math.max(2, h)),
+      n = { c, w, h, k, letters: [] },
+      col = l.c,
+      G = (x, a) => {
+        const q = x.createLinearGradient(0, -38, 0, 38);
+        a.forEach(([o, v]) => q.addColorStop(o, v));
+        return q;
+      };
+    const all = [...lines.join('\n')],
+      many = ['#ff3d6e', '#ffc928', '#2fc6ff', '#4ed964', '#b06cff', '#ff8a2a'];
+    let no = 0;
+    const each = (f) => {
+        no = 0;
+        lines.forEach((q, i) => {
+          meter.font = PF[l.f][1];
+          let X = -[...q].reduce((a, c) => a + meter.measureText(c).width + gap, -gap) / 2;
+          for (const ch of q) {
+            const m = meter.measureText(ch).width;
+            if (only === undefined || only === no) f(ch, X + m / 2, i, no);
+            n.n = ++no;
+            X += m + gap;
+          }
+        });
+      },
+      layer = (f) => {
+        const o = mk(c.width, c.height),
+          x = o.getContext('2d');
+        x.scale(k, k);
+        x.translate(wide / 2 + pad, pad);
+        x.font = PF[l.f][1];
+        x.textAlign = 'center';
+        x.textBaseline = 'middle';
+        x.lineJoin = 'round';
+        f(x);
+        return o;
+      },
+      put = (x, how, w0) =>
+        each((ch, X, i, j) => {
+          x.save();
+          x.translate(X, i * LH + LH / 2 + 4);
+          if (typeof how === 'function') x[w0 ? 'strokeStyle' : 'fillStyle'] = how(x, j);
+          if (w0) {
+            x.lineWidth = w0;
+            x.strokeText(ch, 0, 0);
+          } else x.fillText(ch, 0, 0);
+          x.restore();
+        });
+    const S = {
+        plain: [[12, '#0b122099'], 0, () => col],
+        gold: [
+          [13, '#3a1f04'],
+          [6, '#ffe9a0'],
+          (x) =>
+            G(x, [
+              [0, '#fffbe0'],
+              [0.3, '#ffdc62'],
+              [0.5, '#c47d0e'],
+              [0.54, '#8f5205'],
+              [0.74, '#f0b32e'],
+              [1, '#fff0b0'],
+            ]),
+        ],
+        silver: [
+          [13, '#141b26'],
+          [6, '#ffffff'],
+          (x) =>
+            G(x, [
+              [0, '#ffffff'],
+              [0.32, '#cfd9e4'],
+              [0.5, '#74859a'],
+              [0.54, '#4c5c70'],
+              [0.76, '#c3cfdc'],
+              [1, '#ffffff'],
+            ]),
+        ],
+        ice: [
+          [13, '#0b3a66'],
+          [6, '#ffffff'],
+          (x) =>
+            G(x, [
+              [0, '#ffffff'],
+              [0.35, '#c9efff'],
+              [0.6, '#5fb9ee'],
+              [1, '#e2f7ff'],
+            ]),
+        ],
+        fire: [
+          [13, '#3a0703'],
+          [6, '#ffef9a'],
+          (x) =>
+            G(x, [
+              [0, '#fff6b0'],
+              [0.35, '#ffb822'],
+              [0.7, '#f24a0c'],
+              [1, '#a61204'],
+            ]),
+        ],
+        neon: [0, [9, col], () => '#ffffff'],
+        party: [[16, '#ffffff'], 0, (x, j) => many[j % many.length]],
+        spooky: [
+          [14, '#1a0826'],
+          [5, '#ffcf6b'],
+          (x) =>
+            G(x, [
+              [0, '#ffc24a'],
+              [0.55, '#ff7312'],
+              [1, '#8a1fa8'],
+            ]),
+        ],
+        sticker: [[20, '#ffffff'], 0, () => col],
+        soft: [0, 0, () => '#ffffff'],
+      }[l.st],
+      x = c.getContext('2d'),
+      body = layer((y) => put(y, S[2]));
+    const glowC = { neon: col, ice: '#7fd0ff', fire: '#ff5a14', spooky: '#ff7a1c', soft: col }[l.st];
+    if (glowC) {
+      x.save();
+      x.shadowColor = glowC;
+      x.shadowBlur = (l.st === 'neon' || l.st === 'soft' ? 26 : 15) * k;
+      for (let i = 0; i < (l.st === 'neon' ? 3 : 2); i++) x.drawImage(l.st === 'neon' ? layer((y) => put(y, () => col, 9)) : body, 0, 0);
+      x.restore();
+    }
+    const all0 = layer((y) => {
+      if (S[0]) put(y, () => S[0][1], S[0][0] + 6);
+      else put(y, S[2]);
+    });
+    if (l.sh && S[0]) {
+      x.save();
+      x.shadowColor = `rgba(0,0,0,${l.sh / 110})`;
+      x.shadowBlur = 13 * k;
+      x.shadowOffsetY = 7 * k;
+      x.drawImage(all0, 0, 0);
+      x.restore();
+    }
+    if (S[0])
+      x.drawImage(
+        layer((y) => put(y, () => S[0][1], S[0][0])),
+        0,
+        0,
+      );
+    if (S[1])
+      x.drawImage(
+        layer((y) => put(y, () => S[1][1], S[1][0])),
+        0,
+        0,
+      );
+    x.drawImage(body, 0, 0);
+    if (['gold', 'silver', 'ice', 'fire', 'spooky'].includes(l.st)) {
+      const e = 2.4 * k;
+      x.save();
+      x.globalAlpha = 0.75;
+      x.drawImage(flat1Wide(body, '#ffffff', e, e), 0, 0);
+      x.globalAlpha = 0.45;
+      x.drawImage(flat1Wide(body, '#000000', -e, -e), 0, 0);
+      x.restore();
+    }
+    if (l.snow) {
+      const d = 7 + l.snow * 0.16,
+        solidT = layer((y) => {
+          put(y, () => '#fff');
+          if (S[0]) put(y, () => '#fff', S[0][0] * 0.55);
+        }),
+        cap = mk(c.width, c.height),
+        y = cap.getContext('2d');
+      y.drawImage(solidT, 0, 0);
+      y.globalCompositeOperation = 'destination-out';
+      for (let i = -5; i <= 5; i++) {
+        const w0 = c.width / 24;
+        for (let j = i + 5; j < 48; j += 11) {
+          y.save();
+          y.beginPath();
+          y.rect((j * w0) / 2, 0, w0 / 2 + 1, c.height);
+          y.clip();
+          y.drawImage(solidT, 0, (d + Math.sin(j * 1.9) * 4 + Math.sin(j * 4.3) * 3) * k);
+          y.restore();
+        }
+      }
+      const f = mk(c.width, c.height),
+        z = f.getContext('2d');
+      z.shadowColor = '#ffffff';
+      z.shadowBlur = 3 * k;
+      z.drawImage(cap, 0, 0);
+      z.drawImage(cap, 0, 0);
+      x.save();
+      x.globalAlpha = 0.4;
+      x.drawImage(flat1Wide(cap, '#2b5c8c', 0, 0), 0, 2.4 * k);
+      x.restore();
+      x.drawImage(f, 0, 0);
+    }
+    if (wordPics.size > 90) wordPics.delete(wordPics.keys().next().value);
+    wordPics.set(key, n);
+    return n;
+  }
+  const flat1Wide = (src, col, dx, dy) => {
+    const c = mk(src.width, src.height),
+      x = c.getContext('2d');
+    x.drawImage(src, 0, 0);
+    if (dx || dy) {
+      x.globalCompositeOperation = 'destination-out';
+      x.drawImage(src, dx, dy);
+    }
+    x.globalCompositeOperation = 'source-in';
+    x.fillStyle = col;
+    x.fillRect(0, 0, c.width, c.height);
+    return c;
+  };
+  const signPics = new Map();
+  function signPic(l, S) {
+    // pictures, icons, shapes and the garage card
+    if (l.k === 'pic') return PIX[l.img] ?? null;
+    const key = JSON.stringify([l.k, l.ic, l.s2, l.c, l.wide, Math.round(S), l.k === 'card' ? SC.tank?.no : 0]);
+    let c = signPics.get(key);
+    if (c !== undefined) return c;
+    if (l.k === 'icon') {
+      c = mk(Math.max(8, S));
+      const x = c.getContext('2d');
+      x.translate(S / 2, S / 2);
+      x.scale(S / 2.2, S / 2.2);
+      ICON[l.ic](x, l.c);
+    }
+    if (l.k === 'shape') {
+      c = mk(Math.max(4, (S * l.wide) / 100), Math.max(4, S));
+      const x = c.getContext('2d'),
+        q = new Path2D();
+      if (l.s2 === 'rounded') q.roundRect(0, 0, c.width, c.height, S * 0.2);
+      else q.addPath(SHAPES[l.s2][1](), new DOMMatrix().translate(c.width / 2, c.height / 2).scale(c.width / 2, c.height / 2));
+      x.fillStyle = l.c;
+      x.fill(q, 'evenodd');
+    }
+    if (l.k === 'card') {
+      const p = mineOf(garage.paint);
+      c = p ? garageCard({ ...p, card: { ...p.card, bg: 'none' } }, 900) : null;
+    }
+    if (signPics.size > 40) signPics.delete(signPics.keys().next().value);
+    signPics.set(key, c);
+    return c;
+  }
+  const LEAVE = 0.45;
+  function words(x, p, t, W, H) {
+    // all layers at one moment; remembers where they are for the mouse
+    const U = Math.min(W, H * 1.25),
+      B = [];
+    for (const l of p.L) {
+      if (l.hide) continue;
+      let a = l.op / 100,
+        dy = 0,
+        dx = 0,
+        sc = 1,
+        text = l.t;
+      const st = p.mo.stillNow,
+        late = l.at + (l.an === 'count' ? 3 : 0),
+        q = clamp((t - late) / 0.7, 0, 1),
+        e = 1 - (1 - q) ** 3,
+        end = p.mo.end && l.an !== 'none' ? clamp((p.mo.secs - t) / LEAVE, 0, 1) : 1;
+      if (!st) {
+        if (l.an === 'fade') a *= e;
+        if (l.an === 'rise') {
+          a *= e;
+          dy = (1 - e) * U * 0.07;
+        }
+        if (l.an === 'slide') {
+          a *= Math.min(1, q * 3);
+          dx = -(1 - e) * W * 0.6;
+        }
+        if (l.an === 'pop' || l.an === 'count') {
+          a *= Math.min(1, q * 4);
+          sc = q >= 1 ? 1 : 1 + 2.2 * (q - 1) ** 3 + 1.2 * (q - 1) ** 2;
+        }
+        if (l.an === 'beat') {
+          a *= e;
+          sc = 1 + 0.045 * Math.max(0, Math.sin((t / p.mo.secs) * TAU * Math.round(p.mo.secs * 1.1))) ** 3;
+        }
+        a *= end;
+      }
+      const X = (l.x / 100) * W + dx,
+        Y = (l.y / 100) * H + dy,
+        S = (l.s / 100) * U;
+      if (l.k === 'text') {
+        let count = 0;
+        if (l.an === 'count' && !st && t < late && t >= l.at) {
+          count = 1;
+          const z = t - l.at;
+          text = String(3 - Math.floor(z));
+          const f = z % 1;
+          sc = 1.9 - 0.5 * Math.min(1, f * 5);
+          a = (l.op / 100) * Math.min(1, f * 8) * (1 - Math.max(0, f - 0.75) * 4);
+        }
+        const m = wordPic(l, text, S, (l.w / 100) * W);
+        if (!count) B.push({ l, x: (l.x / 100) * W, y: (l.y / 100) * H, w: m.w - 84 * m.k, h: m.h - 84 * m.k });
+        if (a <= 0.003) continue;
+        x.save();
+        x.translate(X, Y);
+        x.rotate(rad(l.rot));
+        x.scale(Math.max(0.01, sc), Math.max(0.01, sc));
+        if (l.an === 'letters' && !st && !(t - late > (m.n ?? 0) * 0.07 + 0.5)) {
+          for (let i = 0; i < m.n; i++) {
+            const z = clamp((t - late - i * 0.07) / 0.35, 0, 1);
+            if (!z) continue;
+            const o = wordPic(l, text, S, (l.w / 100) * W, i);
+            x.globalAlpha = a * z;
+            x.drawImage(o.c, -m.w / 2, -m.h / 2 - (1 - (1 - (1 - z) ** 3)) * S * 0.5);
+          }
+        } else {
+          x.globalAlpha = a;
+          x.drawImage(m.c, -m.w / 2, -m.h / 2);
+        }
+        x.restore();
+        continue;
+      }
+      const c = signPic(l, S);
+      if (!c) continue;
+      const h = S,
+        w = (h * c.width) / c.height;
+      B.push({ l, x: (l.x / 100) * W, y: (l.y / 100) * H, w, h });
+      if (a <= 0.003) continue;
+      x.save();
+      x.translate(X, Y);
+      x.rotate(rad(l.rot));
+      x.scale(Math.max(0.01, sc), Math.max(0.01, sc));
+      x.globalAlpha = a;
+      x.imageSmoothingQuality = 'high';
+      if (l.sh) {
+        x.shadowColor = `rgba(0,0,0,${l.sh / 110})`;
+        x.shadowBlur = S * 0.08;
+        x.shadowOffsetY = S * 0.03;
+      }
+      x.drawImage(c, -w / 2, -h / 2, w, h);
+      x.restore();
+    }
+    return B;
+  }
+  function photo(p, t, W, H, still, into) {
+    // the finished picture: scene and words
+    const s = shoot(p, t, W, H);
+    if (!s) return null;
+    const c = into ?? mk(W, H);
+    if (c.width !== W || c.height !== H) {
+      c.width = W;
+      c.height = H;
+    }
+    const x = c.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalAlpha = 1;
+    x.drawImage(s, 0, 0);
+    p.mo.stillNow = still;
+    c.boxes = words(x, p, t, W, H);
+    delete p.mo.stillNow;
+    if (p.mo.end && !still && p.mo.dip) {
+      const a = 1 - Math.min(1, t / 0.4, (p.mo.secs - t) / 0.4);
+      if (a > 0) {
+        x.fillStyle = `rgba(0,0,0,${a})`;
+        x.fillRect(0, 0, W, H);
+      }
+    }
+    return c;
+  }
+  /* ---------- ready-made announcements ---------- */
+  const SKY0 = (k) => {
+    const q = SKIES[k];
+    return {
+      k,
+      top: q[1],
+      mid: q[2],
+      low: q[3],
+      sx: q[4][0],
+      sy: q[4][1],
+      size: q[4][2],
+      sunc: q[4][3],
+      moon: !!q[4][4],
+      stars: q[5],
+      clouds: q[6],
+      cc: q[7],
+      aurora: q[8],
+      a1: '#3cf5a0',
+      a2: '#8a5cff',
+      land: 'none',
+      lc: '#4c566a',
+      lk: 70,
+      img: '',
+      pz: 100,
+      pb: 100,
+    };
+  };
+  const LOOK0 = { glow: 60, blur: 0, con: 104, sat: 108, edge: 30, grain: 10, warm: 0 },
+    MOT0 = { secs: 8, cam: 'sway', k: 60, end: true, dip: false, still: 55, fps: 30 };
+  const txt = (t, y, s, st, o = {}) => ({ ...LAY0.text, t, y, s, st, ...o }),
+    O = (s, r, f, sc, ry = 0, o = {}) => ({ s, r, f, sc, ry, ...o }),
+    S3 = (m) => P3D(m);
+  const EVENTS = {
+    // name, sky, sky changes, far away, ground, effects, light, camera, words, objects [what, right, to the front, size, turn], look, motion
+    newyear: [
+      'New Year',
+      'night',
+      { stars: 60, size: 0 },
+      'peaks',
+      ['snow', { hills: 45 }],
+      { fireworks: 75, snow: 38 },
+      { mood: 38, rimP: 80 },
+      { yaw: 34, y: -14 },
+      () => [
+        txt(tr('Happy New Year'), 13, 13, 'gold', { an: 'pop', at: 0.4, snow: 0 }),
+        txt(nextYear(), 92, 9, 'gold', { an: 'rise', at: 1, f: 0, gap: 14 }),
+      ],
+      [
+        O(S3('present'), -2.5, 1.1, 190, 20),
+        O(S3('champagne'), 2.6, 1, 170, -10),
+        O(S3('xmas-tree'), -7, -7, 620),
+        O(S3('xmas-tree'), 7.6, -6.5, 640),
+        O(S3('xmas-tree'), -10.5, -11, 660),
+        O(S3('xmas-tree'), 11.5, -12, 700),
+      ],
+      { glow: 75 },
+      { cam: 'sway' },
+    ],
+    christmas: [
+      'Christmas',
+      'aurora',
+      { stars: 75 },
+      'forest',
+      ['snow', { hills: 60 }],
+      { snow: 62, glitter: 20 },
+      { mood: 32, rimP: 60, key: '#ffe6c4', side: -45 },
+      { yaw: -32, y: -17 },
+      () => [
+        txt(tr('Merry Christmas'), 14, 13, 'ice', { an: 'letters', at: 0.3, snow: 60 }),
+        txt(tr('Gifts are waiting in the game'), 92, 5, 'plain', { an: 'fade', at: 1.6 }),
+      ],
+      [
+        O(S3('xmas-tree'), 3.4, -1.8, 640),
+        O(S3('xmas-tree'), -4.4, -3.4, 520),
+        O(S3('present'), 2.5, 1, 230, 25),
+        O(S3('present'), 3.2, 0.5, 170, -15, { c: { 0: '#1f7a3a' } }),
+        O(S3('snowman'), -2.9, 0.5, 300, 15),
+        O(S3('candy-cane'), -2.2, 1.6, 170, 10),
+      ],
+      { glow: 70, warm: 12 },
+      { cam: 'push', k: 40 },
+    ],
+    halloween: [
+      'Halloween',
+      'spooky',
+      {},
+      'castle',
+      ['grass', { c: '#4a5230', hills: 40 }],
+      { bats: 60, mist: 62, embers: 18 },
+      { mood: 42, rimP: 95 },
+      { yaw: 38, y: -16 },
+      () => [
+        txt(tr('Happy Halloween'), 14, 13, 'spooky', { an: 'letters', at: 0.3 }),
+        txt(tr('Trick or tank?'), 92, 6, 'plain', { an: 'fade', at: 1.6, c: '#ffd9a8' }),
+      ],
+      [
+        O(S3('pumpkin'), -2.5, 1.2, 250, 15),
+        O(S3('pumpkin'), -3.2, 0.5, 180, -20),
+        O(S3('pumpkin'), 2.7, 1.1, 210, -10),
+        O(S3('grave'), 3.6, -0.9, 300, -14),
+        O(S3('grave'), -3.9, -1.6, 260, 20),
+        O(S3('ghost'), 4.4, -2.4, 330, -20),
+        O(S3('candle'), 2.2, 1.8, 130),
+      ],
+      { glow: 80, edge: 45 },
+      { cam: 'sway' },
+    ],
+    carnival: [
+      'Carnival',
+      'party',
+      {},
+      'city',
+      ['floor', { c: '#3a1a5c', wet: 75 }],
+      { confetti: 75, beams: 60, bokeh: 25 },
+      { mood: 25, rimP: 90 },
+      { yaw: 30, y: -16 },
+      () => [
+        txt(tr('Carnival'), 14, 16, 'party', { an: 'pop', at: 0.3, f: 1 }),
+        txt(tr('Come and join the party'), 92, 6, 'plain', { an: 'rise', at: 1.2 }),
+      ],
+      [
+        O(S3('feathers'), 0, -2.6, 620),
+        O(S3('mask'), -2.8, 1, 260, 20),
+        O(S3('drum'), 2.8, 0.8, 270),
+        O(S3('maraca'), 2.2, 1.7, 200, 0, { rz: -24 }),
+        O(S3('balloons'), -4, -1.2, 300),
+        O(S3('balloons'), 4.2, -1.4, 320, 60),
+      ],
+      { glow: 80, sat: 116 },
+      { cam: 'sway' },
+    ],
+    love: [
+      'Valentine’s Day',
+      'dusk',
+      { top: '#5c2a6c', mid: '#d85c8c', low: '#ffc0b8', cc: '#e88aa8' },
+      'hills',
+      ['floor', { c: '#7a2c4c', wet: 60 }],
+      { hearts: 60, bokeh: 45, petals: 25 },
+      { mood: 22, rim: '#ff9cc0' },
+      { yaw: 32, y: -15 },
+      () => [
+        txt(tr('Happy Valentine’s Day'), 14, 12, 'neon', { c: '#ff4f86', an: 'fade', at: 0.3 }),
+        txt(tr('Play together, win together'), 92, 5.5, 'plain', { an: 'rise', at: 1.2 }),
+      ],
+      [
+        O({ k: 'shape', s: 'heart' }, -3.2, -0.8, 460, 20, { c: { 0: '#e8143c' } }),
+        O({ k: 'shape', s: 'heart' }, 3.4, -1, 380, -20, { c: { 0: '#ff7fb0' } }),
+        O(S3('rose'), 2.6, 1.2, 220),
+        O(S3('present'), -2.5, 1.2, 190, 20, { c: { 0: '#ff5f8f', 1: '#ffffff' } }),
+      ],
+      { glow: 75 },
+      { cam: 'sway' },
+    ],
+    easter: [
+      'Easter',
+      'day',
+      {},
+      'hills',
+      ['grass', { c: '#74ac40', hills: 55 }],
+      { petals: 50 },
+      { mood: 18 },
+      { yaw: -32, y: -15 },
+      () => [
+        txt(tr('Happy Easter'), 14, 14, 'sticker', { c: '#ff5fa0', an: 'pop', at: 0.3, f: 1 }),
+        txt(tr('Find the golden eggs'), 92, 6, 'plain', { an: 'rise', at: 1.2 }),
+      ],
+      [
+        O(S3('egg'), -2.6, 1.1, 230, 0),
+        O(S3('egg'), -3.3, 0.4, 190, 0, { c: { 0: '#8fd6ff' } }),
+        O(S3('egg'), 2.6, 1.2, 210, 0, { c: { 0: '#c9a2ff' } }),
+        O(S3('flower'), 3.3, 0.3, 250),
+        O(S3('flower'), -4, -1.4, 280, 0, { c: { 0: '#ff7fb0' } }),
+        O(S3('flower'), 4.4, -1.8, 300),
+      ],
+      {},
+      { cam: 'sway' },
+    ],
+    junina: [
+      'Festa Junina',
+      'dusk',
+      { stars: 45 },
+      'hills',
+      ['sand', { c: '#b88a54', hills: 30 }],
+      { lanterns: 50, embers: 40 },
+      { mood: 34, key: '#ffcf94' },
+      { yaw: 33, y: -16 },
+      () => [
+        txt('Festa Junina', 14, 15, 'party', { an: 'pop', at: 0.3, f: 1 }),
+        txt(tr('Bring your tank to the party'), 92, 6, 'plain', { an: 'rise', at: 1.2 }),
+      ],
+      [
+        O(S3('campfire'), 3, 0.9, 330),
+        O(S3('straw-hat'), -2.6, 1.3, 200),
+        O(S3('bunting'), 0, -2.5, 760, 0, { y: 60 }),
+        O(S3('balloons'), -4, -1, 290),
+      ],
+      { glow: 85, warm: 18 },
+      { cam: 'sway' },
+    ],
+    birthday: [
+      'Birthday',
+      'party',
+      { top: '#0c2a6c', mid: '#2a6cd8', low: '#8ad0ff', stars: 0, cc: '#5c9ae8' },
+      'none',
+      ['floor', { c: '#2a5cb0', wet: 70 }],
+      { confetti: 60, fountain: 55 },
+      { mood: 15, rim: '#9cd8ff' },
+      { yaw: 32, y: -15 },
+      () => [
+        txt(tr('Happy Birthday'), 14, 14, 'party', { an: 'pop', at: 0.3, f: 1 }),
+        txt(tr('Tanki Online'), 92, 7, 'gold', { an: 'rise', at: 1.2, gap: 8 }),
+      ],
+      [
+        O(S3('cake'), 2.9, 0.7, 300),
+        O(S3('balloons'), -3.6, -0.6, 330),
+        O(S3('balloons'), 4.4, -1.6, 330, 80),
+        O(S3('present'), -2.6, 1.2, 230, 20),
+        O(S3('party-hat'), 2.2, 1.7, 160),
+      ],
+      { glow: 70 },
+      { cam: 'sway' },
+    ],
+    football: [
+      'Championship',
+      'night',
+      { stars: 20, size: 0, clouds: 0, mid: '#1c3464', low: '#9ab8d8' },
+      'arena',
+      ['grass', { c: '#527a34', hills: 0 }],
+      { confetti: 45, beams: 40 },
+      { mood: 16, rimP: 80, key: '#ffffff' },
+      { yaw: 34, pitch: 11, y: -16 },
+      () => [
+        txt(tr('The final'), 13, 15, 'gold', { an: 'pop', at: 0.3 }),
+        txt(tr('Who will be the champion?'), 92, 6.5, 'plain', { an: 'rise', at: 1.2 }),
+      ],
+      [O(S3('trophy'), 2.9, 0.8, 330), O(S3('football'), -2.5, 1.2, 190), O(S3('football'), -3.4, 0.2, 190)],
+      { glow: 70 },
+      { cam: 'sway' },
+    ],
+    summer: [
+      'Summer',
+      'day',
+      { clouds: 34 },
+      'sea',
+      ['sand', { hills: 24 }],
+      {},
+      { mood: 20 },
+      { yaw: -34, y: -15 },
+      () => [
+        txt(tr('Summer event'), 14, 14, 'sticker', { c: '#ff8a1c', an: 'pop', at: 0.3, f: 1 }),
+        txt(tr('Hot battles, cool prizes'), 92, 6, 'plain', { an: 'rise', at: 1.2 }),
+      ],
+      [
+        O(S3('palm'), 3.6, -1.6, 640),
+        O(S3('palm'), -4.2, -2.4, 720, 70),
+        O(S3('sunglasses'), 2.5, 1.4, 170, -20),
+        O(S3('flower'), -2.8, 0.9, 180),
+      ],
+      { con: 106 },
+      { cam: 'sway' },
+    ],
+    autumn: [
+      'Autumn',
+      'sunset',
+      {},
+      'forest',
+      ['grass', { c: '#8c7a34', hills: 45 }],
+      { leaves: 65 },
+      { mood: 34 },
+      { yaw: 33, y: -16 },
+      () => [
+        txt(tr('Autumn event'), 14, 14, 'fire', { an: 'letters', at: 0.3 }),
+        txt(tr('New missions every day'), 92, 6, 'plain', { an: 'rise', at: 1.2 }),
+      ],
+      [O(S3('pumpkin'), -2.7, 1, 250), O(S3('campfire'), 2.9, 1, 260), O(S3('pumpkin'), 3.8, -0.6, 190, 30)],
+      { warm: 14 },
+      { cam: 'sway' },
+    ],
+    war: [
+      'Clan war',
+      'fire',
+      {},
+      'peaks',
+      ['stone', { c: '#6c6058', wet: 45, hills: 40 }],
+      { embers: 75, mist: 38 },
+      { mood: 38, rimP: 100 },
+      { yaw: 28, pitch: 4, y: -17, z: 108 },
+      () => [
+        txt(tr('Clan war'), 14, 17, 'fire', { an: 'pop', at: 0.3 }),
+        txt(tr('Choose your side'), 92, 7, 'silver', { an: 'rise', at: 1.2 }),
+      ],
+      [
+        O(S3('sandbags'), -3.2, 0.8, 330, 25),
+        O(S3('sandbags'), 3.4, 0.3, 330, -30),
+        O(S3('ammo-box'), 2.6, 1.5, 210, 15),
+        O(S3('spikes'), -4.2, -1.4, 330),
+      ],
+      { con: 112, edge: 48 },
+      { cam: 'push', k: 55 },
+    ],
+    gold: [
+      'Gold Box event',
+      'sunset',
+      { top: '#2a1c0c', mid: '#8a5414', low: '#ffd47a', cc: '#b8742c', stars: 20 },
+      'city',
+      ['floor', { c: '#4a3414', wet: 85 }],
+      { fountain: 70, glitter: 60, beams: 35 },
+      { mood: 24, rim: '#ffd47a', rimP: 90 },
+      { yaw: 33, y: -16 },
+      () => [
+        txt(tr('Gold Box rain'), 14, 15, 'gold', { an: 'pop', at: 0.3 }),
+        txt(tr('This weekend only'), 92, 6.5, 'plain', { an: 'rise', at: 1.2 }),
+      ],
+      [
+        O({ k: 'box', b: 'gold' }, -2.8, 1, 210, 25),
+        O({ k: 'box', b: 'gold' }, 2.9, 0.8, 210, -20),
+        O({ k: 'box', b: 'gold' }, 3.9, -1, 210, 40),
+        O({ k: 'box', b: 'gold' }, -4, -1, 210, 10),
+      ],
+      { glow: 85 },
+      { cam: 'sway' },
+    ],
+    show: [
+      'New tank design',
+      'studio',
+      {},
+      'none',
+      ['floor', { c: '#3c444e', wet: 85 }],
+      {},
+      { mood: 0, rimP: 60 },
+      { yaw: 36, pitch: 10, y: -10, z: 112 },
+      () => [
+        txt(tr('New design'), 11, 12, 'silver', { an: 'letters', at: 0.3 }),
+        txt(tr('Now in the garage'), 93, 5.5, 'plain', { an: 'rise', at: 1 }),
+      ],
+      [],
+      { glow: 35, grain: 0 },
+      { cam: 'round', secs: 10 },
+    ],
+  };
+  const FMT = {
+    wide: ['Wide 16:9', 1920, 1080],
+    square: ['Square 1:1', 1080, 1080],
+    tall: ['Portrait 4:5', 1080, 1350],
+    story: ['Story 9:16', 1080, 1920],
+    banner: ['Banner 3:1', 1920, 640],
+  };
+  const lid = () => 'w' + Math.random().toString(36).slice(2, 9);
+  const placed = (q, yaw) => {
+    const a = rad(yaw),
+      { s, r, f, sc, ry, ...o } = q,
+      n = { ...OBJ0(), id: nid(), name: nameOf3(s), s: copy(s), on: 'g', at: '', sc, ry: Math.round(ry + yaw), y: 0, ...o };
+    n.x = Math.round((r * Math.cos(a) + f * Math.sin(a)) * 100);
+    n.z = Math.round((-r * Math.sin(a) + f * Math.cos(a)) * 100);
+    return n;
+  };
+  function eventPost(k, fmt = 'wide') {
+    // a new announcement from a theme
+    const [name, sk, skq, land, [gk, gq], fx, li, cam, words2, objs, lk, mo] = EVENTS[k],
+      f = fxOff();
+    for (const q in fx) f[q].n = fx[q];
+    if (k === 'newyear') f.fireworks.c = ['#ffd45a', '#ff4f7b', '#59b8ff'];
+    if (k === 'gold') f.confetti.c[0] = '#ffd23c';
+    const sky = { ...SKY0(sk), ...skq, land, lc: LANDS[land][2] ?? '#4c566a' };
+    if (k === 'halloween') sky.lc = '#1c1228';
+    if (k === 'war') sky.lk = 0;
+    if (k === 'autumn') {
+      sky.lk = 0;
+      sky.lc = '#8c4a1c';
+    }
+    const c = { ...CAM0, ...cam };
+    return {
+      id: '',
+      name: '',
+      ev: k,
+      tank: null,
+      fmt,
+      sky,
+      gr: { k: gk, c: GROUNDS[gk][2], wet: GROUNDS[gk][3], hills: 30, img: '', size: 100, ...gq },
+      fog: { halloween: 40, war: 38, christmas: 22, newyear: 14 }[k] ?? 10,
+      li: { ...LIGHT0, ...lightOf(sk), ...li },
+      fx: f,
+      cam: c,
+      mo: { ...MOT0, ...mo },
+      lk: { ...LOOK0, ...lk },
+      L: words2().map((q) => ({ ...q, id: lid() })),
+      D: objs.map((q) => placed(q, c.yaw)),
+      seed: 1,
+    };
+  }
+
+  /* ---------- videos and moving pictures, made frame by frame ---------- */
+  const rest = () =>
+      new Promise((r) => {
+        const c = new MessageChannel();
+        c.port1.onmessage = () => r();
+        c.port2.postMessage(0);
+      }),
+    cat = (a) => {
+      const o = new Uint8Array(a.reduce((n, q) => n + q.length, 0));
+      let i = 0;
+      for (const q of a) {
+        o.set(q, i);
+        i += q.length;
+      }
+      return o;
+    };
+  const u8 = (...a) => Uint8Array.from(a),
+    u16 = (v) => u8((v >> 8) & 255, v & 255),
+    u32 = (v) => u8(v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255),
+    nul = (n) => new Uint8Array(n),
+    asc = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0)),
+    bx = (t, ...a) => {
+      const d = cat(a);
+      return cat([u32(d.length + 8), asc(t), d]);
+    },
+    fbx = (t, v, f, ...a) => bx(t, u8(v, (f >> 16) & 255, (f >> 8) & 255, f & 255), ...a);
+  function mp4(S, W, H, fps, codec, extra, cs) {
+    // S: [bytes, key, place in time]
+    const unit = 90000,
+      step = Math.round(unit / fps),
+      dur = step * S.length,
+      ms = Math.round((S.length / fps) * 1000),
+      mat = [u32(65536), nul(12), u32(65536), nul(12), u32(0x40000000)],
+      head = S.reduce((n, q) => n + q[0].length, 0),
+      stts = fbx('stts', 0, 0, u32(1), u32(S.length), u32(step)),
+      late = S.map((q, i) => Math.round(q[2] * unit) - i * step),
+      low = Math.min(...late);
+    const visual = [nul(6), u16(1), nul(16), u16(W), u16(H), u32(0x480000), u32(0x480000), u32(0), u16(1), nul(32), u16(24), u16(0xffff)],
+      P = { bt709: 1, smpte170m: 6, bt470bg: 5 },
+      colr = bx(
+        'colr',
+        asc('nclx'),
+        u16(P[cs?.primaries] ?? 1),
+        u16({ bt709: 1, smpte170m: 6, 'iec61966-2-1': 13 }[cs?.transfer] ?? 1),
+        u16(P[cs?.matrix] ?? 1),
+        u8(cs?.fullRange ? 128 : 0),
+      );
+    const entry =
+        codec === 'h264'
+          ? bx('avc1', ...visual, bx('avcC', extra), colr)
+          : bx(
+              'vp09',
+              ...visual,
+              fbx('vpcC', 1, 0, u8(0, 41, (8 << 4) | (1 << 1) | (cs?.fullRange ? 1 : 0), 1, 1, P[cs?.matrix] ?? 1), u16(0)),
+              colr,
+            ),
+      stbl = (at) =>
+        bx(
+          'stbl',
+          fbx('stsd', 0, 0, u32(1), entry),
+          stts,
+          ...(late.some((v) => v !== low) ? [fbx('ctts', 0, 0, u32(S.length), ...late.map((v) => cat([u32(1), u32(v - low)])))] : []),
+          fbx('stss', 0, 0, ((k) => cat([u32(k.length), ...k.map(u32)]))(S.flatMap((q, i) => (q[1] ? [i + 1] : [])))),
+          fbx('stsc', 0, 0, u32(1), u32(1), u32(S.length), u32(1)),
+          fbx('stsz', 0, 0, u32(0), u32(S.length), ...S.map((q) => u32(q[0].length))),
+          fbx('stco', 0, 0, u32(1), u32(at)),
+        );
+    const moov = (at) =>
+      bx(
+        'moov',
+        fbx('mvhd', 0, 0, nul(8), u32(1000), u32(ms), u32(65536), u16(256), nul(10), ...mat, nul(24), u32(2)),
+        bx(
+          'trak',
+          fbx('tkhd', 0, 3, nul(8), u32(1), nul(4), u32(ms), nul(8), nul(8), ...mat, u32((W << 16) >>> 0), u32((H << 16) >>> 0)),
+          bx(
+            'mdia',
+            fbx('mdhd', 0, 0, nul(8), u32(unit), u32(dur), u16(0x55c4), u16(0)),
+            fbx('hdlr', 0, 0, nul(4), asc('vide'), nul(12), asc('Video\0')),
+            bx('minf', fbx('vmhd', 0, 1, nul(8)), bx('dinf', fbx('dref', 0, 0, u32(1), fbx('url ', 0, 1))), stbl(at)),
+          ),
+        ),
+      );
+    const type = bx('ftyp', asc('isom'), u32(512), asc('isomiso2' + (codec === 'h264' ? 'avc1' : '') + 'mp41')),
+      at = type.length + moov(0).length + 8;
+    return new Blob([type, moov(at), u32(head + 8), asc('mdat'), ...S.map((q) => q[0])], { type: 'video/mp4' });
+  }
+  async function bestCodec(W, H, fps, rate) {
+    if (typeof VideoEncoder === 'undefined') return null;
+    for (const [kind, codec] of [
+      ['h264', 'avc1.640028'],
+      ['h264', 'avc1.640033'],
+      ['h264', 'avc1.640034'],
+      ['h264', 'avc1.4d0033'],
+      ['h264', 'avc1.42e033'],
+      ['vp9', 'vp09.00.41.08'],
+      ['vp9', 'vp09.00.51.08'],
+    ]) {
+      const c = {
+        codec,
+        width: W,
+        height: H,
+        bitrate: rate,
+        framerate: fps,
+        latencyMode: 'quality',
+        ...(kind === 'h264' && { avc: { format: 'avc' } }),
+      };
+      try {
+        if ((await VideoEncoder.isConfigSupported(c)).supported) return [kind, c];
+      } catch {}
+    }
+    return null;
+  }
+  const yuv = (c, W, H, o) => {
+      // colours the way every player expects them
+      const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data,
+        w2 = W >> 1,
+        U = W * H,
+        V = U + w2 * (H >> 1);
+      for (let y = 0, k = 0, i = 0; y < H; y++)
+        for (let x = 0; x < W; x++, k++, i += 4) o[k] = (11966 * d[i] + 40254 * d[i + 1] + 4064 * d[i + 2] + 1081344) >> 16;
+      for (let y = 0; y < H; y += 2)
+        for (let x = 0; x < W; x += 2) {
+          const i = (y * W + x) * 4,
+            j = i + W * 4,
+            r = d[i] + d[i + 4] + d[j] + d[j + 4],
+            g = d[i + 1] + d[i + 5] + d[j + 1] + d[j + 5],
+            b = d[i + 2] + d[i + 6] + d[j + 2] + d[j + 6],
+            q = (y >> 1) * w2 + (x >> 1);
+          o[U + q] = ((-6596 * r - 22189 * g + 28784 * b) >> 18) + 128;
+          o[V + q] = ((28784 * r - 26145 * g - 2639 * b) >> 18) + 128;
+        }
+      return o;
+    },
+    tv709 = { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false };
+  async function film(p, W, H, fps, tell, job) {
+    // gives a finished video file
+    const n = Math.round(p.mo.secs * fps),
+      rate = Math.round(W * H * fps * 0.16),
+      best = await bestCodec(W, H, fps, rate),
+      c = mk(W, H),
+      dots = new Uint8Array((W * H * 3) / 2);
+    if (!best) return record(p, W, H, fps, tell, job, c, rate);
+    let S = [],
+      extra = null,
+      bad = null;
+    const e = new VideoEncoder({
+      output: (k, m) => {
+        const b = new Uint8Array(k.byteLength);
+        k.copyTo(b);
+        S.push([b, k.type === 'key', k.timestamp / 1e6]);
+        const d = m?.decoderConfig;
+        if (d?.description)
+          extra = new Uint8Array(
+            ArrayBuffer.isView(d.description)
+              ? d.description.buffer.slice(d.description.byteOffset, d.description.byteOffset + d.description.byteLength)
+              : d.description,
+          );
+      },
+      error: (x) => {
+        bad = x;
+      },
+    });
+    e.configure(best[1]);
+    try {
+      for (let i = 0; i < n; i++) {
+        if (job.stop) return null;
+        if (bad) throw bad;
+        if (!photo(p, i / fps, W, H, false, c)) throw new Error('scene');
+        const f = new VideoFrame(yuv(c, W, H, dots), {
+          format: 'I420',
+          codedWidth: W,
+          codedHeight: H,
+          colorSpace: tv709,
+          timestamp: Math.round((i * 1e6) / fps),
+          duration: Math.round(1e6 / fps),
+        });
+        e.encode(f, { keyFrame: i % (fps * 2) === 0 });
+        f.close();
+        tell(i / n);
+        await rest();
+        while (e.encodeQueueSize > 3 && !bad) await new Promise((r) => setTimeout(r, 4));
+      }
+      await e.flush();
+      if (bad) throw bad;
+    } finally {
+      if (e.state !== 'closed') e.close();
+    }
+    if (best[0] === 'h264' && !extra) throw new Error('no header');
+    return [mp4(S, W, H, fps, best[0], extra, tv709), 'mp4', best[0]];
+  }
+  async function record(p, W, H, fps, tell, job, c, rate) {
+    // older browsers: filmed while it plays
+    if (!c.captureStream || typeof MediaRecorder === 'undefined') throw new Error('no video');
+    const type = ['video/mp4;codecs=avc1.640028', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) =>
+      MediaRecorder.isTypeSupported(t),
+    );
+    photo(p, 0, W, H, false, c);
+    const st = c.captureStream(fps),
+      m = new MediaRecorder(st, { mimeType: type, videoBitsPerSecond: rate }),
+      D = [],
+      end = new Promise((r) => {
+        m.onstop = r;
+      });
+    m.ondataavailable = (e) => D.push(e.data);
+    m.start(500);
+    const t0 = performance.now();
+    for (;;) {
+      const t = (performance.now() - t0) / 1000;
+      if (t >= p.mo.secs || job.stop) break;
+      photo(p, t, W, H, false, c);
+      tell(t / p.mo.secs);
+      await new Promise((r) => setTimeout(r, 1000 / fps));
+    }
+    m.stop();
+    await end;
+    st.getTracks().forEach((q) => q.stop());
+    return job.stop ? null : [new Blob(D, { type: type.split(';')[0] }), type.includes('mp4') ? 'mp4' : 'webm', 'live'];
+  }
+  /* GIF: one palette for the whole film, small dots between colours, only the changes of each frame */
+  function palette256(L) {
+    // L: list of pixel arrays
+    const n = new Uint32Array(32768),
+      sum = new Float64Array(32768 * 3);
+    for (const d of L)
+      for (let i = 0; i < d.length; i += 4) {
+        const k = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
+        n[k]++;
+        sum[k * 3] += d[i];
+        sum[k * 3 + 1] += d[i + 1];
+        sum[k * 3 + 2] += d[i + 2];
+      }
+    const C = [];
+    for (let k = 0; k < 32768; k++) if (n[k]) C.push([sum[k * 3] / n[k], sum[k * 3 + 1] / n[k], sum[k * 3 + 2] / n[k], n[k] ** 0.6]);
+    const span = (l) => {
+        const lo = [255, 255, 255],
+          hi = [0, 0, 0];
+        let w = 0;
+        for (const c of l) {
+          w += c[3];
+          for (let i = 0; i < 3; i++) {
+            if (c[i] < lo[i]) lo[i] = c[i];
+            if (c[i] > hi[i]) hi[i] = c[i];
+          }
+        }
+        const d = hi.map((v, i) => (v - lo[i]) * [1, 1.2, 0.8][i]),
+          a = d.indexOf(Math.max(...d));
+        return { l, a, v: d[a] * Math.sqrt(w), w };
+      },
+      B = [span(C)];
+    while (B.length < 255) {
+      let b = 0;
+      for (let i = 1; i < B.length; i++) if (B[i].v > B[b].v) b = i;
+      const q = B[b];
+      if (q.l.length < 2 || !q.v) break;
+      q.l.sort((x, y) => x[q.a] - y[q.a]);
+      let s = 0,
+        i = 0;
+      while (i < q.l.length - 2 && s + q.l[i][3] < q.w / 2) s += q.l[i++][3];
+      B.splice(b, 1, span(q.l.slice(0, i + 1)), span(q.l.slice(i + 1)));
+    }
+    return B.map((b) => [0, 1, 2].map((i) => Math.round(b.l.reduce((a, c) => a + c[i] * c[3], 0) / b.w)));
+  }
+  function lzw(px) {
+    // 8 bit
+    const out = [];
+    let cur = 0,
+      bits = 0,
+      size = 9,
+      next = 258;
+    const map = new Int32Array(8192 * 2).fill(-1),
+      keys = new Int32Array(8192 * 2),
+      put = (c) => {
+        cur |= c << bits;
+        bits += size;
+        while (bits >= 8) {
+          out.push(cur & 255);
+          cur >>>= 8;
+          bits -= 8;
+        }
+      };
+    put(256);
+    let p = px[0];
+    for (let i = 1; i < px.length; i++) {
+      const c = px[i],
+        k = (p << 8) | c;
+      let h = ((k * 40503) >>> 4) & 16383;
+      while (map[h] >= 0 && keys[h] !== k) h = (h + 1) & 16383;
+      if (map[h] >= 0) {
+        p = map[h];
+        continue;
+      }
+      put(p);
+      if (next === 4096) {
+        put(256);
+        map.fill(-1);
+        size = 9;
+        next = 258;
+      } else {
+        if (next === 1 << size) size++;
+        keys[h] = k;
+        map[h] = next++;
+      }
+      p = c;
+    }
+    put(p);
+    put(257);
+    if (bits) out.push(cur & 255);
+    const o = [8];
+    for (let i = 0; i < out.length; i += 255) {
+      const s = out.slice(i, i + 255);
+      o.push(s.length);
+      for (const v of s) o.push(v);
+    }
+    o.push(0);
+    return Uint8Array.from(o);
+  }
+  async function gif(p, W, H, fps, tell, job) {
+    const n = Math.round(p.mo.secs * fps),
+      big = 1.5,
+      c = mk(W, H),
+      x = c.getContext('2d', { willReadFrequently: true }),
+      full = mk(8),
+      at = (i) => {
+        if (!photo(p, i / fps, Math.round((W * big) / 2) * 2, Math.round((H * big) / 2) * 2, false, full)) throw new Error('scene');
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(full, 0, 0, W, H);
+        return x.getImageData(0, 0, W, H).data;
+      },
+      few = [];
+    for (let i = 0; i < 8; i++) {
+      few.push(at(Math.floor(((i + 0.5) / 8) * n)));
+      await rest();
+      if (job.stop) return null;
+    }
+    const pal = palette256(few),
+      near = new Int16Array(32768).fill(-1),
+      find = (r, g, b) => {
+        const k = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        if (near[k] >= 0) return near[k];
+        let m = 1e9,
+          z = 0;
+        for (let i = 0; i < pal.length; i++) {
+          const q = pal[i],
+            d = (q[0] - r) ** 2 * 0.9 + (q[1] - g) ** 2 * 1.2 + (q[2] - b) ** 2 * 0.7;
+          if (d < m) {
+            m = d;
+            z = i;
+          }
+        }
+        return (near[k] = z);
+      };
+    const flat = nul(768);
+    pal.forEach((q, i) => flat.set(q, i * 3));
+    const wd = (v) => u8(v & 255, v >> 8),
+      out = [asc('GIF89a'), wd(W), wd(H), u8(0xf7, 0, 0), flat, u8(0x21, 0xff, 11), asc('NETSCAPE2.0'), u8(3, 1, 0, 0, 0)],
+      M = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    let was = null;
+    const lim = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+    for (let i = 0; i < n; i++) {
+      if (job.stop) return null;
+      const d = at(i),
+        a = new Uint8Array(W * H),
+        o = new Uint8Array(W * H);
+      for (let y = 0, k = 0; y < H; y++)
+        for (let q = 0; q < W; q++, k++) {
+          const e = (M[(y & 3) * 4 + (q & 3)] - 7.5) * 0.9,
+            j = k * 4;
+          if (was && Math.abs(d[j] - was.d[j]) + Math.abs(d[j + 1] - was.d[j + 1]) + Math.abs(d[j + 2] - was.d[j + 2]) < 9) {
+            a[k] = was.a[k];
+            o[k] = 255;
+            d[j] = was.d[j];
+            d[j + 1] = was.d[j + 1];
+            d[j + 2] = was.d[j + 2];
+            continue;
+          }
+          const v = find(lim(d[j] + e), lim(d[j + 1] + e), lim(d[j + 2] + e));
+          a[k] = v;
+          o[k] = was && was.a[k] === v ? 255 : v;
+        }
+      was = { a, d };
+      const t = Math.round(((i + 1) * 100) / fps) - Math.round((i * 100) / fps);
+      out.push(u8(0x21, 0xf9, 4, 5), wd(t), u8(255, 0, 0x2c, 0, 0, 0, 0), wd(W), wd(H), u8(0), lzw(o));
+      tell(i / n);
+      await rest();
+    }
+    out.push(u8(0x3b));
+    return [new Blob(out, { type: 'image/gif' }), 'gif', 'gif'];
+  }
+
+  /* ---------- the same scene for Blender ---------- */
+  const BLENDPY =
+    "# Builds your announcement in Blender (3.6 or newer).\n# In Blender: Scripting, Open, choose this file, Run Script. Then press F12 for the picture.\n# Without opening Blender:  blender -b -P make-scene.py   (writes announcement.png in this folder)\nimport bpy, json, math, os\nfrom mathutils import Matrix, Vector, noise\n\nPICTURE_QUALITY = 128   # more is cleaner and slower\n\n\ndef folder():\n    tries = [globals().get('__file__', '')]\n    tries += [bpy.path.abspath(t.filepath) for t in bpy.data.texts if t.filepath]\n    for t in tries:\n        d = os.path.dirname(os.path.abspath(t)) if t else ''\n        if d and os.path.exists(os.path.join(d, 'scene.json')):\n            return d\n    raise FileNotFoundError('Unpack the whole zip first, then open make-scene.py from that folder.')\n\n\nHERE = folder()\nS = json.load(open(os.path.join(HERE, 'scene.json'), encoding='utf-8'))\nat = lambda n: os.path.join(HERE, n)\nB = lambda v: Vector((v[0], -v[2], v[1]))          # the app has Y up, Blender has Z up\nlin = lambda c: [(v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4) for v in c]\n\nfor o in list(bpy.data.objects):                    # an empty scene to start from\n    bpy.data.objects.remove(o, do_unlink=True)\nsc = bpy.context.scene\n\n\ndef link(o):\n    sc.collection.objects.link(o)\n    return o\n\n\ndef material(name):\n    m = bpy.data.materials.new(name)\n    m.use_nodes = True\n    n = m.node_tree.nodes\n    return m, n, m.node_tree.links, next(q for q in n if q.type == 'BSDF_PRINCIPLED'), next(q for q in n if q.type == 'OUTPUT_MATERIAL')\n\n\ndef put(node, names, value):                        # inputs have other names in other versions\n    for k in names:\n        if k in node.inputs:\n            node.inputs[k].default_value = value\n            return\n\n\n# ---- the tank and everything around it\nbpy.ops.import_scene.gltf(filepath=at('scene.glb'))\nfor m in bpy.data.materials:\n    if m.use_nodes:\n        for n in m.node_tree.nodes:\n            if n.type == 'BSDF_PRINCIPLED':\n                rough = .5\n                put(n, ['Roughness'], rough)\n                put(n, ['Specular IOR Level', 'Specular'], .3)\n                k = next((q for q in ('Emission Color', 'Emission') if q in n.inputs), None)\n                if 'paint' in m.name.lower() and k and n.inputs['Base Color'].links:\n                    # your design stays clear, also at night. 0 = only the light of the scene\n                    m.node_tree.links.new(n.inputs['Base Color'].links[0].from_socket, n.inputs[k])\n                    put(n, ['Emission Strength'], .55)\n\n# ---- sky\nw = bpy.data.worlds.new('Sky')\nsc.world = w\nw.use_nodes = True\nn, l = w.node_tree.nodes, w.node_tree.links\nbg = next(q for q in n if q.type == 'BACKGROUND')\nenv = n.new('ShaderNodeTexEnvironment')\nenv.image = bpy.data.images.load(at('sky.jpg'))\nl.new(env.outputs['Color'], bg.inputs['Color'])\nbg.inputs['Strength'].default_value = 1\n# the sky you see stays as it is; the light it gives is a little stronger\npath, mix, more = n.new('ShaderNodeLightPath'), n.new('ShaderNodeMixShader'), n.new('ShaderNodeBackground')\nout = next(q for q in n if q.type == 'OUTPUT_WORLD')\nl.new(env.outputs['Color'], more.inputs['Color'])\nmore.inputs['Strength'].default_value = 1.6 + 1.6 * S['amb']\nl.new(path.outputs['Is Camera Ray'], mix.inputs[0])\nl.new(more.outputs[0], mix.inputs[1])\nl.new(bg.outputs[0], mix.inputs[2])\nl.new(mix.outputs[0], out.inputs['Surface'])\n\n# ---- ground\ng = S['ground']\nif g['kind'] != 'shade':\n    N, R, V, F = 220, 120, [], []\n    for i in range(N + 1):\n        r = R * (i / N) ** 2.3\n        for j in range(192):\n            a = j / 192 * math.tau\n            x, y = math.cos(a) * r, math.sin(a) * r\n            far = min(1, max(0, (r - 3.6) / 9.4))\n            z = noise.fractal(Vector((x * .16 + 4, y * .16, 0)), 1, 2, 5) * g['hills'] * 1.1 * far\n            if g['kind'] in ('snow', 'sand', 'grass'):\n                z += noise.noise(Vector((x * 1.1, y * 1.1, 3))) * (.035 if g['kind'] == 'snow' else .02) * min(1, max(0, r - 1.5))\n            V.append((x, y, z))\n    for i in range(N):\n        for j in range(192):\n            k = (j + 1) % 192\n            F.append((i * 192 + j, (i + 1) * 192 + j, (i + 1) * 192 + k, i * 192 + k))\n    me = bpy.data.meshes.new('Ground')\n    me.from_pydata(V, [], F)\n    for q in me.polygons:\n        q.use_smooth = True\n    o = link(bpy.data.objects.new('Ground', me))\n    m, n, l, p, _ = material('Ground')\n    c = (*lin(g['color']), 1)\n    co, tex, ramp, bump, fine = n.new('ShaderNodeTexCoord'), n.new('ShaderNodeTexNoise'), n.new('ShaderNodeValToRGB'), n.new('ShaderNodeBump'), n.new('ShaderNodeTexNoise')\n    l.new(co.outputs['Object'], tex.inputs['Vector'])\n    l.new(co.outputs['Object'], fine.inputs['Vector'])\n    tex.inputs['Scale'].default_value, tex.inputs['Detail'].default_value = {'grass': 9, 'stone': 3, 'road': 14}.get(g['kind'], 2), 8\n    fine.inputs['Scale'].default_value, fine.inputs['Detail'].default_value = {'snow': 60, 'sand': 90, 'grass': 40}.get(g['kind'], 30), 6\n    dark = {'snow': .9, 'floor': 1, 'sand': .72, 'grass': .4}.get(g['kind'], .55)\n    ramp.color_ramp.elements[0].color = (*[v * dark for v in c[:3]], 1)\n    ramp.color_ramp.elements[1].color = c\n    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = .3, .7\n    l.new(tex.outputs[0], ramp.inputs[0])\n    if g['kind'] == 'pic' and os.path.exists(at('ground.jpg')):\n        im, mp = n.new('ShaderNodeTexImage'), n.new('ShaderNodeMapping')\n        im.image = bpy.data.images.load(at('ground.jpg'))\n        mp.inputs['Scale'].default_value = (1 / g['size'],) * 3\n        l.new(co.outputs['Object'], mp.inputs['Vector'])\n        l.new(mp.outputs[0], im.inputs['Vector'])\n        l.new(im.outputs['Color'], p.inputs['Base Color'])\n    else:\n        l.new(ramp.outputs[0], p.inputs['Base Color'])\n    if g['kind'] != 'floor':\n        l.new(fine.outputs[0], bump.inputs['Height'])\n        bump.inputs['Strength'].default_value = {'snow': .25, 'grass': .9, 'sand': .35}.get(g['kind'], .5)\n        bump.inputs['Distance'].default_value = .03\n        l.new(bump.outputs[0], p.inputs['Normal'])\n    put(p, ['Roughness'], max(.04, (.75 if g['kind'] != 'floor' else .5) * (1 - g['wet'])))\n    if g['kind'] == 'snow':\n        put(p, ['Subsurface Weight', 'Subsurface'], .35)\n        put(p, ['Subsurface Radius'], (.12, .16, .2))\n        if 'Subsurface Scale' in p.inputs:\n            p.inputs['Subsurface Scale'].default_value = .2\n    me.materials.append(m)\n\n# ---- light\nsun = bpy.data.lights.new('Main light', 'SUN')\nsun.energy, sun.color, sun.angle = 4.4 * S['key'], lin(S['keyColor']), .03\no = link(bpy.data.objects.new('Main light', sun))\no.rotation_euler = B(S['keyDir']).to_track_quat('Z', 'Y').to_euler()\nfor k in (-1, 1):                                    # two lights behind the tank\n    a = bpy.data.lights.new('Light from behind', 'AREA')\n    a.energy, a.color, a.size = 420 * S['rim'], lin(S['rimColor']), 2.5\n    a.cycles.is_caustics_light = False if hasattr(a.cycles, 'is_caustics_light') else None\n    o = link(bpy.data.objects.new('Light from behind', a))\n    p = Vector(S['right']) * k * 6 - Vector(S['front']) * 6 + Vector((0, 3.6, 0))\n    o.location = B(p)\n    o.rotation_euler = (B(p) - Vector((0, 0, 1))).to_track_quat('Z', 'Y').to_euler()\n    o.visible_camera = o.visible_glossy = False\nfor q in S['flashes']:                               # fireworks light the tank too\n    a = bpy.data.lights.new('Flash', 'POINT')\n    a.energy, a.color = 1500 * q['v'], q['c']\n    link(bpy.data.objects.new('Flash', a)).location = B(q['p'])\n\n\n# ---- effects: streaks, flakes, sparks\ndef glow_material(name, power):\n    m, n, l, p, out = material(name)\n    n.remove(p)\n    c, e = n.new('ShaderNodeVertexColor'), n.new('ShaderNodeEmission')\n    c.layer_name = 'Col'\n    e.inputs['Strength'].default_value = power\n    l.new(c.outputs['Color'], e.inputs['Color'])\n    l.new(e.outputs[0], out.inputs['Surface'])\n    return m\n\n\ndef tubes(name, L, mat):\n    V, F, C = [], [], []\n    for a, b, c, ra, rb in L:\n        a, b = B(a), B(b)\n        d = b - a\n        if d.length < 1e-4:                          # a dot\n            k = len(V)\n            for v in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):\n                V.append(b + Vector(v) * rb)\n            F += [(k + i, k + j, k + h) for i, j, h in ((0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5))]\n            C += [c] * 6\n            continue\n        q = d.to_track_quat('Z', 'Y')\n        k = len(V)\n        for p, r in ((a, ra), (b, rb)):\n            for i in range(5):\n                t = i / 5 * math.tau\n                V.append(p + q @ Vector((math.cos(t) * r, math.sin(t) * r, 0)))\n        V.append(b + d.normalized() * rb)\n        F += [(k + i, k + (i + 1) % 5, k + 5 + (i + 1) % 5, k + 5 + i) for i in range(5)] + [(k + 5 + i, k + 5 + (i + 1) % 5, k + 10) for i in range(5)]\n        C += [[v * .15 for v in c]] * 5 + [c] * 6\n    if not V:\n        return\n    me = bpy.data.meshes.new(name)\n    me.from_pydata(V, [], F)\n    ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')\n    for i, c in enumerate(C):\n        ca.data[i].color = (*c, 1)\n    me.materials.append(mat)\n    link(bpy.data.objects.new(name, me))\n\n\nbright, soft = [], []\nD = S['dashes']\nfor i in range(0, len(D), 14):\n    a, b, c, al, wa, wb, add, kind = D[i:i + 3], D[i + 3:i + 6], D[i + 6:i + 9], D[i + 9], D[i + 10], D[i + 11], D[i + 12], D[i + 13]\n    if al < .04 or kind > 2.5:\n        continue\n    if add > .5:\n        bright.append((a, b, [v * al for v in lin([min(1, q) for q in c])], wa * .42, wb * .42))\n    else:\n        soft.append((a, b, lin(c), wa * .6, wb * .6))\ntubes('Lights in the air', bright, glow_material('Lights', 5))\nm, n, l, p, _ = material('Flakes')\nc = n.new('ShaderNodeVertexColor')\nc.layer_name = 'Col'\nl.new(c.outputs['Color'], p.inputs['Base Color'])\nput(p, ['Emission Strength'], .35)\nfor k in ('Emission Color', 'Emission'):\n    if k in p.inputs:\n        l.new(c.outputs['Color'], p.inputs[k])\n        break\ntubes('Snow or rain in the air', soft, m)\n\n# ---- effects: small pictures (confetti, hearts, leaves, glow)\nQ = S['cards']\natlas = bpy.data.images.load(at('effects.png'))\nfor add in (0, 1):\n    V, F, UV, C = [], [], [], []\n    for i in range(0, len(Q), 15):\n        a, X, Y, c, al, cell, ad = Vector(Q[i:i + 3]), Vector(Q[i + 3:i + 6]), Vector(Q[i + 6:i + 9]), Q[i + 9:i + 12], Q[i + 12], Q[i + 13], Q[i + 14]\n        if (ad > .5) != bool(add) or al < .03:\n            continue\n        k = len(V)\n        V += [B(a - X - Y), B(a + X - Y), B(a + X + Y), B(a - X + Y)]\n        F.append((k, k + 1, k + 2, k + 3))\n        UV += [((cell + u) / 12, v) for u, v in ((.02, .02), (.98, .02), (.98, .98), (.02, .98))]\n        C += [(*lin([min(1, q) for q in c]), al)] * 4\n    if not V:\n        continue\n    me = bpy.data.meshes.new('Small pictures')\n    me.from_pydata(V, [], F)\n    uv = me.uv_layers.new(name='UV')\n    for i, q in enumerate(UV):\n        uv.data[i].uv = q\n    ca = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')\n    for i, q in enumerate(C):\n        ca.data[i].color = q\n    m, n, l, p, out = material('Glow pictures' if add else 'Pictures')\n    im, col, mul, tr, ad = n.new('ShaderNodeTexImage'), n.new('ShaderNodeVertexColor'), n.new('ShaderNodeMath'), n.new('ShaderNodeBsdfTransparent'), n.new('ShaderNodeAddShader' if add else 'ShaderNodeMixShader')\n    im.image, col.layer_name, mul.operation = atlas, 'Col', 'MULTIPLY'\n    l.new(im.outputs['Alpha'], mul.inputs[0])\n    l.new(col.outputs['Alpha'], mul.inputs[1])\n    if add:\n        n.remove(p)\n        e = n.new('ShaderNodeEmission')\n        l.new(col.outputs['Color'], e.inputs['Color'])\n        l.new(mul.outputs[0], e.inputs['Strength'])\n        l.new(tr.outputs[0], ad.inputs[0])\n        l.new(e.outputs[0], ad.inputs[1])\n    else:\n        l.new(col.outputs['Color'], p.inputs['Base Color'])\n        l.new(mul.outputs[0], ad.inputs[0])\n        l.new(tr.outputs[0], ad.inputs[1])\n        l.new(p.outputs[0], ad.inputs[2])\n    l.new(ad.outputs[0], out.inputs['Surface'])\n    me.materials.append(m)\n    o = link(bpy.data.objects.new('Small pictures', me))\n    o.visible_shadow = not add\n\n# ---- camera, exactly where it stands in the app\nC = S['camera']\ncam = bpy.data.cameras.new('Camera')\no = link(bpy.data.objects.new('Camera', cam))\neye, to = B(C['eye']), B(C['to'])\no.location = eye\no.rotation_euler = (eye - to).to_track_quat('Z', 'Y').to_euler()\ncam.sensor_fit = 'HORIZONTAL'\ncam.angle_x = 2 * math.atan(C['fx'])\nW, H = S['size']\ncam.shift_x, cam.shift_y = -C['sx'] / 2, -C['sy'] / 2 * H / W\ncam.clip_end = 1000\nsc.camera = o\nif S['blur'] > 0:\n    cam.dof.use_dof, cam.dof.focus_distance, cam.dof.aperture_fstop = True, (eye - to).length, max(.05, .9 / S['blur'])\n\n\n# ---- pictures that hang in front of or behind the scene, fixed to the camera\ndef screen(name, file, far, light):\n    if not os.path.exists(at(file)):\n        return\n    im = bpy.data.images.load(at(file))\n    hw = far * C['fx']\n    hh = hw * H / W\n    x, y = -C['sx'] * hw, -C['sy'] * hh\n    if name == 'Backdrop':\n        k = max(1, (im.size[0] / im.size[1]) / (W / H))\n        hw, hh = hw * k, hw * k * im.size[1] / im.size[0]\n    me = bpy.data.meshes.new(name)\n    me.from_pydata([(x - hw, y - hh, -far), (x + hw, y - hh, -far), (x + hw, y + hh, -far), (x - hw, y + hh, -far)], [], [(0, 1, 2, 3)])\n    uv = me.uv_layers.new(name='UV')\n    for i, q in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))):\n        uv.data[i].uv = q\n    m, n, l, p, out = material(name)\n    n.remove(p)\n    t, e, tr, mx = n.new('ShaderNodeTexImage'), n.new('ShaderNodeEmission'), n.new('ShaderNodeBsdfTransparent'), n.new('ShaderNodeMixShader')\n    t.image = im\n    e.inputs['Strength'].default_value = light\n    l.new(t.outputs['Color'], e.inputs['Color'])\n    l.new(t.outputs['Alpha'], mx.inputs[0])\n    l.new(tr.outputs[0], mx.inputs[1])\n    l.new(e.outputs[0], mx.inputs[2])\n    l.new(mx.outputs[0], out.inputs['Surface'])\n    me.materials.append(m)\n    q = link(bpy.data.objects.new(name, me))\n    q.parent = o\n    for k in ('visible_diffuse', 'visible_glossy', 'visible_shadow', 'visible_transmission'):\n        setattr(q, k, False)\n\n\ncam.clip_start = .005\nscreen('Words', 'words.png', .05 if S['blur'] == 0 else (eye - to).length * .999, 1)\nscreen('Backdrop', 'backdrop.jpg', 300, 1)\n\n# ---- picture settings\nr = sc.render\nr.engine = 'CYCLES'\nr.resolution_x, r.resolution_y, r.resolution_percentage = W, H, 100\nr.filepath = at('announcement.png')\nr.image_settings.file_format = 'PNG'\nsc.cycles.samples = PICTURE_QUALITY\nsc.cycles.transparent_max_bounces = 24\nsc.view_settings.view_transform = 'Standard'\ntry:\n    sc.cycles.use_denoising = True\nexcept Exception:\n    pass\nprint('The scene is ready. Press F12 to make the picture.')\nif bpy.app.background and not os.environ.get('SCENE_ONLY'):\n    bpy.ops.render.render(write_still=True)\n";
+  async function saveBlend() {
+    psPlay(false);
+    psSay('Making the Blender scene…');
+    await new Promise((r) => setTimeout(r, 40));
+    try {
+      const p = PS.now,
+        t = (p.mo.still / 100) * p.mo.secs,
+        [, W, H] = FMT[p.fmt],
+        T = SC.tank,
+        C = cameraOf(p, t, W, H, T),
+        fx = effects(p, t, C),
+        rnd = (a) => Array.from(a, (v) => Math.round(v * 1e4) / 1e4),
+        enc = (s) => new TextEncoder().encode(s),
+        png = async (c) => bytes(await blobOf(c, 'image/png')),
+        jpg = async (c) => bytes(await blobOf(c, 'image/jpeg')),
+        lift = (o) => ({ ...o, on: 'g', at: '' }),
+        nm = postName();
+      const hull = M4.put(0, T.y0, 0),
+        J = {
+          size: [W, H],
+          camera: { eye: C.eye, to: C.to, fx: C.fx, sx: p.cam.x / 50, sy: p.cam.y / 50 },
+          front: [Math.sin(C.base), 0, Math.cos(C.base)],
+          right: C.right,
+          ground: {
+            kind: p.gr.k,
+            color: linC(p.gr.c),
+            wet: p.gr.wet / 100,
+            hills: p.gr.k === 'floor' ? 0 : p.gr.hills / 100,
+            size: (p.gr.size / 100) * 4,
+          },
+          keyDir: dirOf(p.li.side, p.li.high, C.base),
+          key: p.li.keyP / 100,
+          keyColor: linC(p.li.key),
+          amb: p.li.ambP / 100,
+          rim: p.li.rimP / 100,
+          rimColor: linC(p.li.rim),
+          blur: p.lk.blur / 100,
+          flashes: fx.F,
+          dashes: rnd(fx.D),
+          cards: rnd(fx.Q),
+          turret: p.cam.tur,
+        };
+      const wear = mineOf(garage.paint),
+        glb = await bytes(
+          await tankGlb(
+            wear ? { ...wear, D: wear.D.filter((o) => !o.hide) } : { D: [], TR: {} },
+            p.D.filter((o) => !o.hide).map(lift),
+            rad(p.cam.tur),
+            T.y0,
+          ),
+        );
+      const word = mk(W, H);
+      p.mo.stillNow = true;
+      words(word.getContext('2d'), p, t, W, H);
+      delete p.mo.stillNow;
+      const files = [
+        ['scene.glb', glb],
+        ['scene.json', enc(JSON.stringify(J))],
+        ['make-scene.py', enc(BLENDPY)],
+        ['effects.png', await png(SC.atlas)],
+        ['sky.jpg', await jpg(skyRound(p, t, Math.min(4096, SC.gl.getParameter(SC.gl.MAX_TEXTURE_SIZE)), 2048))],
+        ['words.png', await png(word)],
+        [
+          'READ-ME.txt',
+          enc(
+            tr('How to use this in Blender') +
+              '\r\n\r\n' +
+              [
+                tr('1. Unpack the whole zip into one folder.'),
+                tr('2. Open Blender. At the top, choose Scripting.'),
+                tr('3. Choose Open and pick make-scene.py. Press the Run Script button (the triangle).'),
+                tr('4. Press F12. Blender makes the picture. Save it with Image, Save As.'),
+                tr('Everything is a normal Blender scene: move the light, the camera and the objects as you like.'),
+                tr('To use the picture as a background here: Scene, My own background.'),
+              ].join('\r\n') +
+              '\r\n',
+          ),
+        ],
+      ];
+      if (p.sky.img) files.push(['backdrop.jpg', await jpg(PIX[p.sky.img])]);
+      if (p.gr.k === 'pic' && PIX[p.gr.img]) files.push(['ground.jpg', await jpg(PIX[p.gr.img])]);
+      save(zip(files.map(([n, b]) => [`${nm}/${n}`, b])), nm + ' - Blender.zip');
+      psSay('The Blender scene is saved. READ-ME.txt inside says what to do.');
+    } catch (e) {
+      console.error(e);
+      psSay('Could not make the Blender scene.', 1);
+    }
+    psDraw();
+  }
+
   /* files: a picture and the files the game uses */
   const solid = (c, bg) => {
     const o = mk(c.width, c.height),
@@ -12927,6 +15745,1942 @@
     page = 'boxes';
     return openRoom(key === 'gold' ? goldRoom() : `b/${l.id}/0`);
   };
+  /* ---------- the Announcements page ---------- */
+  const PS = {
+      list: [],
+      now: null,
+      id: null,
+      tab: 'event',
+      pick: null,
+      t: 0,
+      play: false,
+      shelf: 'Christmas',
+      U: [],
+      R: [],
+      was: '',
+      job: null,
+      q: 1,
+      size: '1',
+      type: 'png',
+      vs: '1',
+      add: '',
+      open: {},
+    },
+    psOn = () => !E('ps').hidden;
+  const psSay = (t = '', bad) => {
+    E('psMsg').textContent = t;
+    E('psMsg').className = bad ? 'bad' : '';
+  };
+  const PSR = {
+    sky: {
+      sx: [-180, 180],
+      sy: [-5, 85],
+      size: [0, 20],
+      stars: [0, 100],
+      clouds: [0, 100],
+      aurora: [0, 100],
+      lk: [0, 100],
+      pz: [30, 400],
+      pb: [10, 200],
+    },
+    gr: { wet: [0, 100], hills: [0, 100], size: [10, 400] },
+    li: { side: [-180, 180], high: [5, 88], keyP: [0, 250], ambP: [0, 250], rimP: [0, 200], mood: [0, 100], spk: [0, 200] },
+    cam: { yaw: [-180, 180], pitch: [-5, 80], z: [25, 400], x: [-60, 60], y: [-60, 60], tur: [-180, 180], lens: [12, 80] },
+    mo: { secs: [2, 20], k: [0, 200], still: [0, 100], fps: [10, 60] },
+    lk: { glow: [0, 200], blur: [0, 100], con: [60, 160], sat: [0, 200], edge: [0, 100], grain: [0, 100], warm: [-100, 100] },
+  };
+  function tidyPost(d) {
+    // only known things come in
+    const p = eventPost(EVENTS[d?.ev] ? d.ev : 'newyear'),
+      n = { ...p };
+    for (const k of ['sky', 'gr', 'li', 'cam', 'mo', 'lk']) {
+      n[k] = fill2(p[k], d?.[k]);
+      for (const [q, [a, b]] of Object.entries(PSR[k])) n[k][q] = Number.isFinite(n[k][q]) ? clamp(n[k][q], a, b) : p[k][q];
+      for (const q in n[k]) if (hexRe.test(p[k][q]) && !hexRe.test(n[k][q])) n[k][q] = p[k][q];
+    }
+    const one = (o, k, L, z) => {
+      if (!L.includes(o[k])) o[k] = z;
+    };
+    one(n.sky, 'k', Object.keys(SKIES), 'night');
+    one(n.sky, 'land', Object.keys(LANDS), 'none');
+    one(n.gr, 'k', Object.keys(GROUNDS), 'snow');
+    one(n.mo, 'cam', Object.keys(MOVES), 'still');
+    if (!PIX[n.sky.img]) n.sky.img = '';
+    if (!PIX[n.gr.img]) n.gr.img = '';
+    n.fmt = FMT[d?.fmt] ? d.fmt : 'wide';
+    n.fog = Number.isFinite(d?.fog) ? clamp(d.fog, 0, 100) : p.fog;
+    n.seed = Number.isFinite(d?.seed) ? d.seed : 1;
+    n.name = String(d?.name ?? '').slice(0, 40);
+    n.id = /^an-\w+$/.test(d?.id) ? d.id : '';
+    const T = d?.tank;
+    n.tank =
+      T && ['t', 'h', 'paint'].every((k) => typeof T[k] === 'string') && [T.tv, T.hv].every(Number.isInteger)
+        ? { t: T.t, tv: T.tv, h: T.h, hv: T.hv, paint: T.paint }
+        : null;
+    n.fx = fxOff();
+    for (const k in FXS) {
+      const q = d?.fx?.[k] ?? p.fx[k];
+      n.fx[k].n = clamp(+q.n || 0, 0, 100);
+      n.fx[k].s = clamp(+q.s || 100, 20, 400);
+      n.fx[k].c = n.fx[k].c.map((c, i) => (hexRe.test(q.c?.[i]) ? q.c[i] : c));
+    }
+    const lim = {
+      x: [-50, 150],
+      y: [-50, 150],
+      s: [1, 200],
+      w: [5, 200],
+      gap: [-20, 80],
+      rot: [-180, 180],
+      op: [0, 100],
+      snow: [0, 100],
+      sh: [0, 100],
+      at: [0, 20],
+      wide: [5, 3000],
+    };
+    n.L = (Array.isArray(d?.L) ? d.L : [])
+      .filter((l) => LAY0[l?.k] && (l.k !== 'pic' || PIX[l.img]))
+      .slice(0, 40)
+      .map((l) => {
+        const o = fill2(LAY0[l.k], l);
+        for (const k in lim) if (k in o) o[k] = Number.isFinite(o[k]) ? clamp(o[k], ...lim[k]) : LAY0[l.k][k];
+        if (o.c && !hexRe.test(o.c)) o.c = LAY0[l.k].c;
+        one(o, 'an', Object.keys(COMES), 'fade');
+        if (o.k === 'text') {
+          o.t = String(o.t).slice(0, 200);
+          one(o, 'st', Object.keys(STY), 'plain');
+          if (!PF[o.f]) o.f = 0;
+        }
+        if (o.k === 'icon' && !ICON[o.ic]) o.ic = 'star';
+        if (o.k === 'shape' && !SHAPES[o.s2]) o.s2 = 'rounded';
+        o.hide = !!l.hide;
+        o.id = lid();
+        return o;
+      });
+    n.D = tidyMine({ D: Array.isArray(d?.D) ? d.D : [] }).D.map((o, i) => o);
+    for (const o of n.D) {
+      o.on = 'g';
+      o.at = '';
+    }
+    const by = new Map((d?.D ?? []).map((o) => [o?.id, o]));
+    for (const o of n.D) {
+      const q = by.get(o.id);
+      if (q) for (const k of ['x', 'y', 'z']) if (Number.isFinite(q[k])) o[k] = clamp(q[k], -4000, 4000);
+    }
+    return n;
+  }
+  const posterState = () => (PS.now || PS.list.length ? { list: PS.list, now: PS.now, id: PS.id } : null);
+  async function posterBack(s) {
+    if (!s) return false;
+    for (const q of Array.isArray(s.list) ? s.list : [])
+      try {
+        await ready(usedIn(JSON.stringify(q)));
+        const p = tidyPost(q);
+        if (p.id) PS.list.push(p);
+      } catch (e) {
+        console.warn(e);
+      }
+    if (s.now)
+      try {
+        await ready(usedIn(JSON.stringify(s.now)));
+        PS.now = tidyPost(s.now);
+        PS.id = PS.list.some((p) => p.id === s.id) ? s.id : null;
+        PS.was = JSON.stringify(PS.now);
+      } catch (e) {
+        console.warn(e);
+      }
+    return PS.list.length > 0 || !!PS.now;
+  }
+  /* changes and undo */
+  function pSnap() {
+    const j = JSON.stringify(PS.now);
+    if (j === PS.was) return;
+    PS.U.push(PS.was);
+    if (PS.U.length > 80) PS.U.shift();
+    PS.R = [];
+    PS.was = j;
+    pMarks();
+    studio.keep();
+  }
+  const pSet = (f, ui = true) => {
+      f(PS.now);
+      pSnap();
+      if (ui) drawPanel();
+      psDraw();
+    },
+    pMarks = () => {
+      E('psUndo').disabled = !PS.U.length;
+      E('psRedo').disabled = !PS.R.length;
+    };
+  function pBack(a, b) {
+    if (!a.length || PS.job) return;
+    b.push(JSON.stringify(PS.now));
+    PS.was = a.pop();
+    PS.now = JSON.parse(PS.was);
+    if (!pNow()) PS.pick = null;
+    pMarks();
+    studio.keep();
+    drawPanel();
+    psFit();
+  }
+  const pNow = () => PS.now?.L.find((l) => l.id === PS.pick) ?? PS.now?.D.find((o) => o.id === PS.pick) ?? null;
+  /* the picture on the screen */
+  let psAsk = 0,
+    psLast = 0,
+    psNo = 0;
+  const psTime = () => (PS.play ? PS.t : (PS.now.mo.still / 100) * PS.now.mo.secs);
+  function psDraw() {
+    if (psAsk || !psOn() || PS.job || !PS.now || !SC.tank) return;
+    psAsk = requestAnimationFrame(psFrame);
+  }
+  function psFrame(n) {
+    psAsk = 0;
+    if (!psOn() || PS.job || !SC.tank) return;
+    const p = PS.now,
+      dt = Math.min(0.25, (n - psLast) / 1000 || 0);
+    psLast = n;
+    if (PS.play) {
+      PS.t = (PS.t + dt) % p.mo.secs;
+      if (dt > 0.055) PS.q = Math.max(0.35, PS.q * 0.93);
+      else if (dt < 0.022 && PS.q < 1) PS.q = Math.min(1, PS.q * 1.02);
+    }
+    const r = E('psView').getBoundingClientRect(),
+      d = Math.min(2, devicePixelRatio || 1),
+      k = PS.play || PS.drag ? PS.q : 1,
+      W = Math.max(64, Math.round((r.width * d * k) / 16) * 16),
+      H = Math.max(36, Math.round((W * r.height) / r.width));
+    try {
+      photo(p, psTime(), Math.min(W, 1920), W > 1920 ? Math.round((H * 1920) / W) : H, !PS.play, E('psView'));
+    } catch (e) {
+      console.error(e);
+      psSay('This browser cannot show the scene.', 1);
+      return;
+    }
+    E('psMoment').value = (psTime() / p.mo.secs) * 100;
+    E('psClock').textContent = psTime().toFixed(1) + ' s';
+    psMarks();
+    if (SC.wait) setTimeout(psDraw, 200);
+    if (PS.play) psAsk = requestAnimationFrame(psFrame);
+  }
+  function psFit() {
+    const p = PS.now;
+    if (!p) return;
+    const b = E('psStage').getBoundingClientRect(),
+      [, w, h] = FMT[p.fmt],
+      k = Math.min((b.width - 24) / w, (b.height - 24) / h);
+    for (const c of [E('psView'), E('psUi')]) {
+      c.style.width = Math.max(40, w * k) + 'px';
+      c.style.height = Math.max(20, h * k) + 'px';
+    }
+    E('psFmt').value = p.fmt;
+    psDraw();
+  }
+  const boxOnView = (o) => {
+    const b = worldParts(o);
+    if (!b || !SC.C) return null;
+    const [l, h] = boundsOf(b),
+      X = [],
+      Y = [];
+    for (let i = 0; i < 8; i++) {
+      const v = [0, 1, 2].map((k) => ((i >> k) & 1 ? h[k] : l[k]) / 100);
+      v[1] -= b.low / 100;
+      const m = SC.C.VP,
+        w = m[3] * v[0] + m[7] * v[1] + m[11] * v[2] + m[15];
+      if (w < 0.1) return null;
+      X.push(((m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12]) / w) * 0.5 + 0.5);
+      Y.push(0.5 - ((m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13]) / w) * 0.5);
+    }
+    return {
+      x0: Math.min(...X),
+      x1: Math.max(...X),
+      y0: Math.min(...Y),
+      y1: Math.max(...Y),
+      d: Math.hypot(...V3.sub(SC.C.eye, [o.x / 100, 0.5, o.z / 100])),
+    };
+  };
+  function psMarks(lines) {
+    const c = E('psUi'),
+      r = c.getBoundingClientRect(),
+      d = Math.min(2, devicePixelRatio || 1),
+      W = (c.width = Math.max(1, r.width * d)),
+      H = (c.height = Math.max(1, r.height * d)),
+      x = c.getContext('2d'),
+      n = pNow();
+    if (PS.play || !n) return;
+    x.strokeStyle = '#ffb51f';
+    x.lineWidth = 2 * d;
+    x.shadowColor = '#000';
+    x.shadowBlur = 3 * d;
+    x.setLineDash([7 * d, 5 * d]);
+    if (n.k) {
+      const b = E('psView').boxes?.find((q) => q.l.id === n.id);
+      if (b) {
+        const k = W / E('psView').width;
+        x.save();
+        x.translate(b.x * k, b.y * k);
+        x.rotate(rad(n.rot));
+        x.strokeRect((-b.w * k) / 2 - 5 * d, (-b.h * k) / 2 - 5 * d, b.w * k + 10 * d, b.h * k + 10 * d);
+        x.restore();
+      }
+    } else {
+      const b = boxOnView(n);
+      if (b) x.strokeRect(b.x0 * W, b.y0 * H, (b.x1 - b.x0) * W, (b.y1 - b.y0) * H);
+    }
+    x.setLineDash([]);
+    x.lineWidth = d;
+    for (const [a, v] of lines ?? []) {
+      x.beginPath();
+      if (a) {
+        x.moveTo(v * W, 0);
+        x.lineTo(v * W, H);
+      } else {
+        x.moveTo(0, v * H);
+        x.lineTo(W, v * H);
+      }
+      x.stroke();
+    }
+  }
+  /* moving things with the mouse or a finger */
+  const psHit = (u, v) => {
+    const p = PS.now,
+      W = E('psView').width,
+      H = E('psView').height,
+      words = () => {
+        for (const b of [...(E('psView').boxes ?? [])].reverse()) {
+          const a = -rad(b.l.rot),
+            dx = u * W - b.x,
+            dy = v * H - b.y,
+            x = dx * Math.cos(a) - dy * Math.sin(a),
+            y = dx * Math.sin(a) + dy * Math.cos(a);
+          if (Math.abs(x) < b.w / 2 + 6 && Math.abs(y) < b.h / 2 + 6) return b.l;
+        }
+      },
+      things = () => {
+        let best = null,
+          m = 1e9;
+        for (const o of p.D) {
+          if (o.hide) continue;
+          const b = boxOnView(o);
+          if (b && u > b.x0 && u < b.x1 && v > b.y0 && v < b.y1 && b.d < m) {
+            m = b.d;
+            best = o;
+          }
+        }
+        return best && !(m > Math.hypot(...SC.C.eye) + 0.5 && onTankAt(u, v)) ? best : null;
+      };
+    return words() ?? things();
+  };
+  const rayAt = (u, v) => {
+    const m = M4.inv(SC.C.VP),
+      f = (z) => {
+        const a = [u * 2 - 1, 1 - v * 2, z, 1],
+          o = [0, 1, 2, 3].map((r) => m[r] * a[0] + m[4 + r] * a[1] + m[8 + r] * a[2] + m[12 + r]);
+        return o.slice(0, 3).map((q) => q / o[3]);
+      },
+      a = SC.C.eye,
+      b = f(0.9);
+    return [a, V3.unit(V3.sub(b, a))];
+  };
+  const onTankAt = (u, v) => {
+    const [a, d] = rayAt(u, v),
+      T = SC.tank;
+    let t0 = 0,
+      t1 = 1e9;
+    const lo = [-T.box[0], 0, -T.box[1]],
+      hi = [T.box[0], T.top, T.box[1]];
+    for (let i = 0; i < 3; i++) {
+      const p = (lo[i] - a[i]) / d[i],
+        q = (hi[i] - a[i]) / d[i];
+      t0 = Math.max(t0, Math.min(p, q));
+      t1 = Math.min(t1, Math.max(p, q));
+    }
+    return t0 < t1;
+  };
+  const onFloor = (u, v, y) => {
+    const [a, d] = rayAt(u, v),
+      t = (y - a[1]) / d[1];
+    return t > 0 && t < 90 ? [a[0] + d[0] * t, a[2] + d[2] * t] : null;
+  };
+  {
+    const c = E('psView'),
+      F = new Map();
+    let g = null,
+      pin = 0;
+    const at = (e) => {
+      const r = c.getBoundingClientRect();
+      return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+    };
+    c.oncontextmenu = (e) => e.preventDefault();
+    c.onpointerdown = (e) => {
+      if (!PS.now || PS.job || !SC.C) return;
+      c.focus({ preventScroll: true });
+      try {
+        c.setPointerCapture(e.pointerId);
+      } catch {}
+      F.set(e.pointerId, [e.clientX, e.clientY]);
+      if (F.size === 2) {
+        const [a, b] = [...F.values()];
+        pin = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        g = { k: 'pin', z: PS.now.cam.z };
+        return;
+      }
+      if (PS.play) psPlay(false);
+      const [u, v] = at(e),
+        free = e.button === 2 || e.shiftKey,
+        h = free ? null : psHit(u, v);
+      g = { u, v, m: 0, k: free ? 'pan' : h ? (h.k ? 'word' : 'thing') : 'turn', h, c: { ...PS.now.cam } };
+      if (h) {
+        if (h.k) Object.assign(g, { x: h.x, y: h.y });
+        else {
+          const q = onFloor(u, v, (h.y ?? 0) / 100);
+          g.f = q && [h.x - q[0] * 100, h.z - q[1] * 100];
+        }
+        if (PS.pick !== h.id || PS.tab !== (h.k ? 'text' : 'things')) {
+          PS.pick = h.id;
+          PS.tab = h.k ? 'text' : 'things';
+          drawPanel();
+        }
+        psMarks();
+      }
+      PS.drag = true;
+    };
+    c.onpointermove = (e) => {
+      if (!PS.now || !SC.C) return;
+      if (F.has(e.pointerId)) F.set(e.pointerId, [e.clientX, e.clientY]);
+      const [u, v] = at(e);
+      if (!g) {
+        c.style.cursor = PS.play || PS.job ? '' : psHit(u, v) ? 'move' : 'grab';
+        return;
+      }
+      if (g.k === 'pin') {
+        if (F.size < 2) return;
+        const [a, b] = [...F.values()];
+        PS.now.cam.z = Math.round(clamp((g.z * Math.hypot(a[0] - b[0], a[1] - b[1])) / (pin || 1), ...PSR.cam.z));
+        return psDraw();
+      }
+      const dx = u - g.u,
+        dy = v - g.v,
+        r = c.getBoundingClientRect();
+      if (!g.m && Math.hypot(dx * r.width, dy * r.height) < 4) return;
+      g.m = 1;
+      const k = PS.now.cam;
+      let L = null;
+      if (g.k === 'turn') {
+        k.yaw = Math.round((((((g.c.yaw - dx * 190) % 360) + 540) % 360) - 180) * 10) / 10;
+        k.pitch = Math.round(clamp(g.c.pitch + dy * 90, 0, 80) * 10) / 10;
+      }
+      if (g.k === 'pan') {
+        k.x = Math.round(clamp(g.c.x + dx * 100, ...PSR.cam.x));
+        k.y = Math.round(clamp(g.c.y - dy * 100, ...PSR.cam.y));
+      }
+      if (g.k === 'word') {
+        let x = g.x + dx * 100,
+          y = g.y + dy * 100;
+        L = [];
+        if (Math.abs(x - 50) < 1.2) {
+          x = 50;
+          L.push([1, 0.5]);
+        }
+        if (Math.abs(y - 50) < 1.2) {
+          y = 50;
+          L.push([0, 0.5]);
+        }
+        g.h.x = Math.round(x * 10) / 10;
+        g.h.y = Math.round(y * 10) / 10;
+      }
+      if (g.k === 'thing' && g.f) {
+        const q = onFloor(u, v, g.h.y / 100);
+        if (q) {
+          g.h.x = Math.round(clamp(q[0] * 100 + g.f[0], -4000, 4000));
+          g.h.z = Math.round(clamp(q[1] * 100 + g.f[1], -4000, 4000));
+        }
+      }
+      PS.lines = L;
+      psDraw();
+      if (L?.length) requestAnimationFrame(() => psMarks(L));
+    };
+    c.onpointerup = c.onpointercancel = (e) => {
+      F.delete(e.pointerId);
+      if (!g) return;
+      if (F.size) {
+        g = null;
+        return;
+      }
+      if (!g.m && !g.h && g.k === 'turn' && PS.pick) {
+        PS.pick = null;
+        drawPanel();
+      }
+      g = null;
+      PS.drag = false;
+      pSnap();
+      drawPanel();
+      psDraw();
+    };
+    let wt = 0;
+    c.addEventListener(
+      'wheel',
+      (e) => {
+        if (!PS.now || PS.job) return;
+        e.preventDefault();
+        PS.now.cam.z = Math.round(clamp(PS.now.cam.z * Math.exp(-e.deltaY * 0.0011), ...PSR.cam.z));
+        psDraw();
+        clearTimeout(wt);
+        wt = setTimeout(() => {
+          pSnap();
+          drawPanel();
+        }, 250);
+      },
+      { passive: false },
+    );
+  }
+  const psPlay = (v) => {
+    PS.play = v;
+    E('psPlay').textContent = v ? 'Stop' : 'Play';
+    E('psPlay').setAttribute('aria-pressed', v);
+    if (v) {
+      PS.t = 0;
+      PS.q = Math.min(PS.q, 0.8);
+    }
+    psLast = performance.now();
+    psDraw();
+  };
+  /* the tank you wear */
+  const tankNow = () => ({ t: garage.t, tv: garage.tv, h: garage.h, hv: garage.hv, paint: garage.paint });
+  async function tankOn(T) {
+    if (!T) return;
+    for (const k of ['t', 'h'])
+      if (GAME[k][T[k]]?.[T[k + 'v']]) {
+        garage[k] = T[k];
+        garage[k + 'v'] = T[k + 'v'];
+      }
+    if (TX[T.paint]) await wearTank(T.paint);
+  }
+  const wearTank = async (id) => {
+    await ready([id]);
+    garage.paint = id;
+    if (M.tank && B0.paint !== id) {
+      B0.paint = id;
+      gWas = JSON.stringify(B0);
+    }
+    studio.keep();
+  };
+  async function psTank() {
+    const me = ++psNo;
+    E('psWait').hidden = false;
+    await rest();
+    try {
+      await gatherTank();
+    } catch (e) {
+      console.error(e);
+      psSay('Could not load your tank.', 1);
+    }
+    if (me !== psNo) return;
+    E('psWait').hidden = true;
+    PS.thumbs = null;
+    signPics.clear();
+    drawPanel();
+    psDraw();
+  }
+  async function openPoster() {
+    const me = ++psNo;
+    E('ps').hidden = false;
+    E('psWait').hidden = false;
+    init3();
+    if (!initScene()) {
+      E('psWait').textContent = 'This browser cannot show the scene.';
+      return;
+    }
+    if (!PS.now) {
+      const p = eventPost('newyear');
+      PS.now = p;
+      PS.was = JSON.stringify(p);
+    }
+    await treesReady();
+    await Promise.all(['700 40px "Barlow Condensed"', '600 40px Barlow'].map((f) => document.fonts.load(f).catch(() => {})));
+    SC.fonts = 1;
+    if (me !== psNo) return;
+    pMarks();
+    drawPanel();
+    psFit();
+    await psTank();
+    studio.keep();
+  }
+  function closePoster() {
+    psNo++;
+    if (PS.job) PS.job.stop = true;
+    psPlay(false);
+    cancelAnimationFrame(psAsk);
+    psAsk = 0;
+    E('ps').hidden = true;
+  }
+  /* the panel */
+  const pS = (n, o, k, a, b, u = '', st = 1) => {
+      const f = (v) => (st < 1 ? (+v).toFixed(1) : Math.round(v)) + u,
+        out = el('output', { textContent: f(o[k]) });
+      return row(
+        n,
+        el('input', {
+          type: 'range',
+          min: a,
+          max: b,
+          step: st,
+          value: o[k],
+          ariaLabel: n,
+          oninput: (e) => {
+            o[k] = +e.target.value;
+            out.textContent = f(o[k]);
+            PS.drag = true;
+            psDraw();
+          },
+          onchange: () => {
+            PS.drag = false;
+            pSnap();
+            psDraw();
+          },
+        }),
+        out,
+      );
+    },
+    pC = (n, o, k) =>
+      row(
+        n,
+        el('input', {
+          type: 'color',
+          value: o[k],
+          ariaLabel: n,
+          oninput: (e) => {
+            o[k] = e.target.value;
+            psDraw();
+          },
+          onchange: pSnap,
+        }),
+      ),
+    pT = (n, o, k) =>
+      el(
+        'label',
+        { className: 'check' },
+        el('input', {
+          type: 'checkbox',
+          checked: !!o[k],
+          ariaLabel: n,
+          onchange: (e) =>
+            pSet(() => {
+              o[k] = e.target.checked ? (typeof o[k] === 'number' ? 1 : true) : typeof o[k] === 'number' ? 0 : false;
+            }),
+        }),
+        n,
+      ),
+    pL = (n, L, now, f) =>
+      row(
+        n,
+        el(
+          'select',
+          { ariaLabel: n, onchange: (e) => f(e.target.value) },
+          L.map(([v, t]) => new Option(t, v, false, String(v) === String(now))),
+        ),
+      );
+  const more = (t, ...k) =>
+      el(
+        'details',
+        {
+          open: !!PS.open[t],
+          ontoggle: (e) => {
+            PS.open[t] = e.target.open;
+          },
+        },
+        el('summary', { textContent: t }),
+        ...k,
+      ),
+    PTABS = {
+      event: 'Event',
+      scene: 'Scene',
+      light: 'Lighting',
+      fx: 'Effects',
+      text: 'Text',
+      things: 'Objects',
+      cam: 'Camera',
+      save: 'Save',
+    };
+  async function thumbs2() {
+    if (PS.thumbs || PS.job || !SC.tank) return;
+    const me = {};
+    PS.thumbs = me;
+    me.c = {};
+    await new Promise((r) => setTimeout(r, 350));
+    for (const k of Object.keys(EVENTS)) {
+      if (PS.thumbs !== me || PS.job || !psOn()) {
+        if (PS.thumbs === me) PS.thumbs = null;
+        return;
+      }
+      if (PS.play || PS.drag) {
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      const p = eventPost(k);
+      p.L = p.L.slice(0, 1);
+      let c = photo(p, (p.mo.still / 100) * p.mo.secs, 320, 180, true);
+      if (SC.wait) {
+        await new Promise((r) => setTimeout(r, 500));
+        c = photo(p, (p.mo.still / 100) * p.mo.secs, 320, 180, true);
+      }
+      me.c[k] = c;
+      const b = E('psPanel').querySelector(`[data-ev=${k}] canvas`);
+      if (b) b.getContext('2d').drawImage(c, 0, 0);
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    psDraw();
+  }
+  async function pEvent(k) {
+    const o = PS.now,
+      p = eventPost(k, o.fmt);
+    p.name = o.name;
+    p.id = o.id;
+    p.mo.still = eventPost(k).mo.still;
+    PS.pick = null;
+    PS.now = p;
+    pSnap();
+    drawPanel();
+    psFit();
+    psSay('Everything can be changed. Undo brings back what you had.');
+  }
+  const PANELS = {
+    event: (p) => [
+      sec(
+        'Choose the event',
+        note('One click makes the whole scene with your tank. Then change anything you like.'),
+        el(
+          'div',
+          { className: 'pick evs' },
+          Object.entries(EVENTS).map(([k, [n]]) => {
+            const c = mk(320, 180),
+              b = btn(n, () => pEvent(k));
+            if (PS.thumbs?.c[k]) c.getContext('2d').drawImage(PS.thumbs.c[k], 0, 0);
+            b.prepend(c);
+            b.dataset.ev = k;
+            b.setAttribute('aria-pressed', p.ev === k);
+            return b;
+          }),
+        ),
+      ),
+      sec(
+        'Your tank',
+        ...['t', 'h'].map((k) =>
+          pL(
+            k === 't' ? 'Turret' : 'Hull',
+            Object.entries(GAME[k]).flatMap(([n, l]) => l.map((v, i) => [`${n}|${i}`, `${n} ${v[0]}`])),
+            `${garage[k]}|${garage[k + 'v']}`,
+            (v) => {
+              const [n, i] = v.split('|');
+              garage[k] = n;
+              garage[k + 'v'] = +i;
+              studio.keep();
+              psTank();
+            },
+          ),
+        ),
+        row(
+          'Paint',
+          el(
+            'select',
+            {
+              ariaLabel: 'Paint',
+              onchange: async (e) => {
+                await wearTank(e.target.value);
+                psTank();
+              },
+            },
+            garage.paint === DRAFT && new Option('My new paint', DRAFT, false, true),
+            ...[['My paints', MKS.list.map((q) => TX[q.id])], ...allPaints()]
+              .filter((q) => q[1].length)
+              .map(([g, l]) =>
+                el(
+                  'optgroup',
+                  { label: g },
+                  l.map((t) => new Option(t.name, t.id, false, t.id === garage.paint)),
+                ),
+              ),
+          ),
+        ),
+        pS('Turn the turret', p.cam, 'tur', -180, 180, '°'),
+        btns(btn('Change the design of my tank', () => go('paints'))),
+      ),
+      PS.list.length > 0 &&
+        sec(
+          'My announcements',
+          PS.list.map((q) => {
+            const b = btn(q.name, () => openPost(q), { translate: false });
+            b.setAttribute('aria-pressed', PS.id === q.id);
+            return el(
+              'div',
+              { className: 'lay' },
+              b,
+              btn(
+                '✕',
+                (e) => {
+                  if (!e.target.sure) {
+                    e.target.sure = 1;
+                    e.target.textContent = 'Delete?';
+                    setTimeout(() => {
+                      if (e.target.isConnected) {
+                        e.target.sure = 0;
+                        e.target.textContent = '✕';
+                      }
+                    }, 4000);
+                    return;
+                  }
+                  PS.list = PS.list.filter((z) => z !== q);
+                  if (PS.id === q.id) {
+                    PS.id = null;
+                    PS.now.id = '';
+                  }
+                  studio.keep();
+                  drawPanel();
+                },
+                { title: 'Delete', ariaLabel: 'Delete ' + q.name },
+              ),
+            );
+          }),
+        ),
+    ],
+    scene: (p) => {
+      const S = p.sky,
+        g = p.gr;
+      return [
+        sec(
+          'Sky',
+          pL(
+            'Sky',
+            Object.entries(SKIES).map(([k, q]) => [k, q[0]]),
+            S.k,
+            (k) =>
+              pSet(() => {
+                const { land, lc, lk, img, pz, pb } = S;
+                p.sky = { ...SKY0(k), land, lc, lk, img, pz, pb };
+                Object.assign(p.li, lightOf(k));
+              }),
+          ),
+          pC('Colour at the top', S, 'top'),
+          pC('Colour in the middle', S, 'mid'),
+          pC('Colour at the horizon', S, 'low'),
+          pS('Clouds', S, 'clouds', 0, 100, '%'),
+          S.clouds > 0 && pC('Colour of the clouds', S, 'cc'),
+          pS('Stars', S, 'stars', 0, 100, '%'),
+          pS('Northern lights', S, 'aurora', 0, 100, '%'),
+          S.aurora > 0 && [pC('Lower colour', S, 'a1'), pC('Upper colour', S, 'a2')],
+          more(
+            'Sun or moon',
+            pS('Size', S, 'size', 0, 20, '', 0.1),
+            pS('Left / right', S, 'sx', -180, 180, '°'),
+            pS('Height', S, 'sy', -5, 85, '°'),
+            pC('Colour', S, 'sunc'),
+            pT('It is a moon', S, 'moon'),
+          ),
+        ),
+        sec(
+          'Far away',
+          pL(
+            'Landscape',
+            Object.entries(LANDS).map(([k, q]) => [k, q[0]]),
+            S.land,
+            (k) =>
+              pSet(() => {
+                S.land = k;
+                if (LANDS[k][2]) S.lc = LANDS[k][2];
+              }),
+          ),
+          S.land !== 'none' && pC('Colour of the landscape', S, 'lc'),
+          ['peaks', 'forest', 'castle'].includes(S.land) && pS('Snow on it', S, 'lk', 0, 100, '%'),
+          ['city', 'arena'].includes(S.land) && pS('Lights', S, 'lk', 0, 100, '%'),
+          pS('Haze', p, 'fog', 0, 100, '%'),
+        ),
+        sec(
+          'Ground',
+          pL(
+            'Ground',
+            Object.entries(GROUNDS).map(([k, q]) => [k, q[0]]),
+            g.k,
+            (k) => {
+              const set = () =>
+                pSet(() => {
+                  g.k = k;
+                  g.c = GROUNDS[k][2];
+                  g.wet = GROUNDS[k][3];
+                });
+              if (k === 'pic' && !g.img) {
+                drawPanel();
+                return askPic(async (f) => {
+                  const id = await keepPic(f);
+                  g.img = id;
+                  set();
+                });
+              }
+              set();
+            },
+          ),
+          !['pic', 'shade'].includes(g.k) && pC('Colour of the ground', g, 'c'),
+          g.k === 'pic' && [
+            pS('Picture size', g, 'size', 10, 400, '%'),
+            btns(
+              btn('Change the picture', () =>
+                askPic(async (f) => {
+                  const id = await keepPic(f);
+                  pSet(() => {
+                    g.img = id;
+                  });
+                }),
+              ),
+            ),
+          ],
+          g.k !== 'shade' && pS('Mirror shine', g, 'wet', 0, 100, '%'),
+          !['floor', 'shade'].includes(g.k) && pS('Hills', g, 'hills', 0, 100, '%'),
+        ),
+        sec(
+          'My own background',
+          note('Any picture works: a photo, game art or a scene you made in Blender.'),
+          btns(
+            btn(S.img ? 'Change the picture' : 'Choose a picture', () =>
+              askPic(async (f) => {
+                const id = await keepBig(f);
+                pSet(() => {
+                  S.img = id;
+                  if (g.k !== 'shade') g.k = 'shade';
+                });
+              }),
+            ),
+            S.img &&
+              btn('Remove the picture', () =>
+                pSet(() => {
+                  S.img = '';
+                  if (g.k === 'shade') {
+                    g.k = 'stone';
+                    g.c = GROUNDS.stone[2];
+                  }
+                }),
+              ),
+          ),
+          S.img && [pS('Zoom', S, 'pz', 30, 400, '%'), pS('Brightness', S, 'pb', 10, 200, '%')],
+        ),
+      ];
+    },
+    light: (p) => {
+      const l = p.li,
+        k = p.lk;
+      return [
+        sec(
+          'Light on the tank',
+          note('At 0% the tank has exactly the colours of your final picture. Higher, and it takes on the light of the scene.'),
+          pS('Light of the scene', l, 'mood', 0, 100, '%'),
+          pS('Shine of the metal', l, 'spk', 0, 200, '%'),
+          pS('Light from behind', l, 'rimP', 0, 200, '%'),
+          pC('Colour from behind', l, 'rim'),
+        ),
+        sec(
+          'Main light',
+          pS('Left / right', l, 'side', -180, 180, '°'),
+          pS('Height', l, 'high', 5, 88, '°'),
+          pS('Strength', l, 'keyP', 0, 250, '%'),
+          pC('Colour', l, 'key'),
+        ),
+        sec('Light from the sky', pS('Strength', l, 'ambP', 0, 250, '%'), pC('Colour', l, 'amb')),
+        sec(
+          'Look of the picture',
+          pS('Glow', k, 'glow', 0, 200, '%'),
+          pS('Soft background', k, 'blur', 0, 100, '%'),
+          pS('Contrast', k, 'con', 60, 160, '%'),
+          pS('Colour strength', k, 'sat', 0, 200, '%'),
+          pS('Cold / warm', k, 'warm', -100, 100),
+          pS('Dark edges', k, 'edge', 0, 100, '%'),
+          pS('Film grain', k, 'grain', 0, 100, '%'),
+          btns(
+            btn('Light of this sky again', () =>
+              pSet(() => {
+                Object.assign(p.li, LIGHT0, lightOf(p.sky.k));
+              }),
+            ),
+          ),
+        ),
+      ];
+    },
+    fx: (p) => [
+      sec(
+        'Special effects',
+        note('Slide an effect up to switch it on. You can mix as many as you like.'),
+        Object.entries(FXS).map(([k, [n]]) => {
+          const q = p.fx[k],
+            a = pS(n, q, 'n', 0, 100, '%'),
+            i = a.querySelector('input'),
+            old = i.onchange,
+            was = q.n > 0;
+          i.onchange = () => {
+            old();
+            if (was !== q.n > 0) drawPanel();
+          };
+          return [
+            a,
+            was &&
+              el(
+                'div',
+                { className: 'sub' },
+                pS('Size', q, 's', 20, 400, '%'),
+                row(
+                  'Colours',
+                  ...q.c.map((c, j) =>
+                    el('input', {
+                      type: 'color',
+                      value: c,
+                      ariaLabel: `${n}: colour ${j + 1}`,
+                      oninput: (e) => {
+                        q.c[j] = e.target.value;
+                        psDraw();
+                      },
+                      onchange: pSnap,
+                    }),
+                  ),
+                ),
+              ),
+          ];
+        }),
+        btns(
+          btn('Another arrangement', () =>
+            pSet(() => {
+              p.seed = (p.seed % 999) + 1;
+            }),
+          ),
+          btn('Switch all off', () =>
+            pSet(() => {
+              for (const k in p.fx) p.fx[k].n = 0;
+            }),
+          ),
+        ),
+      ),
+    ],
+    text: (p) => {
+      const l = p.L.find((q) => q.id === PS.pick),
+        add = (o) => {
+          const n = { ...LAY0[o.k], ...o, id: lid() };
+          PS.pick = n.id;
+          PS.add = '';
+          pSet(() => {
+            p.L.push(n);
+          });
+        },
+        tog = (k, n) =>
+          btn(
+            n,
+            () => {
+              PS.add = PS.add === k ? '' : k;
+              drawPanel();
+            },
+            { className: 'tog', ariaPressed: String(PS.add === k) },
+          ),
+        name = (q) =>
+          q.k === 'text'
+            ? q.t.replace(/\n/g, ' ') || '…'
+            : q.k === 'icon'
+              ? iconName(q.ic)
+              : { pic: 'Picture', shape: 'Shape', card: 'Garage card' }[q.k];
+      return [
+        sec(
+          'Text and pictures',
+          note('Drag them in the picture to move them.'),
+          btns(
+            btn('Text', () => add({ k: 'text', t: tr('YOUR TEXT'), y: 50, s: 9 }), { className: 'go' }),
+            btn('Picture or logo', () =>
+              askPic(async (f) => {
+                const id = await keepBig(f);
+                add({ k: 'pic', img: id });
+              }),
+            ),
+            tog('icon', 'Icons'),
+            tog('shape', 'Shapes'),
+            mineOf(garage.paint) && btn('Garage card', () => add({ k: 'card' })),
+          ),
+          PS.add &&
+            el(
+              'div',
+              { className: 'pick tiles' },
+              (PS.add === 'icon' ? PICS : Object.keys(SHAPES)).map((k) => {
+                const c = mk(72),
+                  x = c.getContext('2d');
+                x.translate(36, 36);
+                if (PS.add === 'icon') {
+                  x.scale(30, 30);
+                  ICON[k](x, '#ffd23c');
+                } else {
+                  const q = new Path2D();
+                  q.addPath(SHAPES[k][1](), new DOMMatrix().scale(30));
+                  x.fillStyle = '#fff';
+                  x.fill(q, 'evenodd');
+                }
+                const b = el('button', {
+                  title: PS.add === 'icon' ? iconName(k) : SHAPES[k][0],
+                  ariaLabel: PS.add === 'icon' ? iconName(k) : SHAPES[k][0],
+                  onclick: () => add(PS.add === 'icon' ? { k: 'icon', ic: k } : { k: 'shape', s2: k, wide: k === 'rounded' ? 340 : 100 }),
+                });
+                b.append(c);
+                return b;
+              }),
+            ),
+          [...p.L].reverse().map((q) => {
+            const b = btn(
+              name(q),
+              () => {
+                PS.pick = PS.pick === q.id ? null : q.id;
+                drawPanel();
+                psDraw();
+              },
+              { translate: q.k !== 'text' },
+            );
+            b.setAttribute('aria-pressed', q === l);
+            return el(
+              'div',
+              { className: 'lay' },
+              b,
+              btn(q.hide ? 'Show' : 'Hide', () =>
+                pSet(() => {
+                  q.hide = !q.hide;
+                }),
+              ),
+              btn(
+                '✕',
+                () =>
+                  pSet(() => {
+                    p.L = p.L.filter((z) => z !== q);
+                  }),
+                { title: 'Delete', ariaLabel: 'Delete' },
+              ),
+            );
+          }),
+        ),
+        l &&
+          sec(
+            l.k === 'text' ? 'Chosen text' : 'Chosen picture',
+            l.k === 'text' && [
+              el('textarea', {
+                value: l.t,
+                rows: 2,
+                maxLength: 200,
+                ariaLabel: 'Text',
+                oninput: (e) => {
+                  l.t = e.target.value;
+                  psDraw();
+                  const b = E('psPanel').querySelector('.lay [aria-pressed=true]');
+                  if (b) b.textContent = name(l);
+                },
+                onchange: pSnap,
+              }),
+              el(
+                'div',
+                { className: 'pick stys' },
+                Object.entries(STY).map(([k, n]) => {
+                  const c = mk(150, 60),
+                    x = c.getContext('2d'),
+                    m = wordPic({ ...LAY0.text, st: k, f: l.f, c: l.c, sh: 0 }, 'Abc', 44, 140);
+                  x.fillStyle = '#33424e';
+                  x.fillRect(0, 0, 150, 60);
+                  x.drawImage(m.c, 75 - m.w / 2, 30 - m.h / 2);
+                  const b = btn(n, () =>
+                    pSet(() => {
+                      l.st = k;
+                      if (k === 'sticker' && /^#f[\da-f]f[\da-f]f[\da-f]$/i.test(l.c)) l.c = '#e5322d';
+                    }),
+                  );
+                  b.prepend(c);
+                  b.setAttribute('aria-pressed', l.st === k);
+                  return b;
+                }),
+              ),
+              pL(
+                'Font',
+                PF.map(([n], i) => [i, n]),
+                l.f,
+                (v) =>
+                  pSet(() => {
+                    l.f = +v;
+                  }),
+              ),
+              ['plain', 'neon', 'sticker', 'soft'].includes(l.st) && pC('Colour', l, 'c'),
+              pT('Capital letters', l, 'up'),
+            ],
+            l.k === 'icon' && pC('Colour', l, 'c'),
+            l.k === 'shape' && [pC('Colour', l, 'c'), pS('Width', l, 'wide', 5, 1500, '%')],
+            pS('Size', l, 's', 1, l.k === 'text' ? 45 : 120, '%', 0.5),
+            l.k === 'text' && [
+              pS('Longest line', l, 'w', 5, 100, '%'),
+              pS('Space between letters', l, 'gap', -10, 60),
+              pS('Snow on the letters', l, 'snow', 0, 100, '%'),
+            ],
+            pS('Turn', l, 'rot', -180, 180, '°'),
+            pS('Shadow', l, 'sh', 0, 100, '%'),
+            pS('See-through', l, 'op', 0, 100, '%'),
+            pL('In the video', Object.entries(COMES), l.an, (v) =>
+              pSet(() => {
+                l.an = v;
+              }),
+            ),
+            l.an !== 'none' && pS('Starts after', l, 'at', 0, Math.max(1, p.mo.secs - 1), ' s', 0.1),
+            btns(
+              btn('In the middle', () =>
+                pSet(() => {
+                  l.x = 50;
+                }),
+              ),
+              btn('To the front', () =>
+                pSet(() => {
+                  p.L.push(p.L.splice(p.L.indexOf(l), 1)[0]);
+                }),
+              ),
+              btn('To the back', () =>
+                pSet(() => {
+                  p.L.unshift(p.L.splice(p.L.indexOf(l), 1)[0]);
+                }),
+              ),
+              btn('Copy', pTwin),
+              btn('Delete', pDrop),
+            ),
+          ),
+      ];
+    },
+    things: (p) => {
+      const o = p.D.find((q) => q.id === PS.pick),
+        G = o && modelOf(o.s, o.d, null),
+        k = PS.shelf,
+        spot = () => {
+          const a = rad(p.cam.yaw),
+            S = [
+              [-2.8, 1],
+              [2.8, 1],
+              [-3.8, -0.8],
+              [3.8, -0.8],
+              [-2, 2.2],
+              [2, 2.2],
+              [-5, -3],
+              [5, -3],
+              [0, -4],
+            ],
+            z = S.map(([r, f]) => [
+              Math.round((r * Math.cos(a) + f * Math.sin(a)) * 100),
+              Math.round((-r * Math.sin(a) + f * Math.cos(a)) * 100),
+            ]);
+          return z.find(([x, y]) => !p.D.some((q) => Math.hypot(q.x - x, q.z - y) < 90)) ?? z[0];
+        },
+        add = (s, q = {}) => {
+          const [x, z] = spot(),
+            n = {
+              ...OBJ0(),
+              id: nid(),
+              name: nameOf3(s),
+              s,
+              on: 'g',
+              at: '',
+              x,
+              z,
+              y: 0,
+              ry: Math.round(p.cam.yaw),
+              sc: (s.k === 'set' && ['xmas-tree', 'palm'].includes(s.m)) || s.k === 'tree' ? 420 : 220,
+              ...q,
+            };
+          PS.pick = n.id;
+          pSet(() => {
+            p.D.push(n);
+          });
+        };
+      const L =
+        k === 'Shapes and icons'
+          ? [...Object.keys(SHAPES).map((s) => ({ k: 'shape', s })), ...PICS.map((s) => ({ k: 'icon', s }))]
+          : k === 'Trees of the map'
+            ? Object.keys(TREES).map((i) => ({ k: 'tree', i: +i }))
+            : k === 'Boxes and game items'
+              ? [...KEYS.map((b) => ({ k: 'box', b })), ...Object.keys(GAME.i).map((n) => ({ k: 'item', n, v: 0 }))]
+              : Object.keys(PROPS)
+                  .filter((m) => PROPS[m][1] === k)
+                  .map(P3D);
+      return [
+        sec(
+          'Objects around the tank',
+          note('Drag an object in the picture to put it anywhere on the ground.'),
+          [...p.D].reverse().map((q) => {
+            const b = btn(
+              q.name,
+              () => {
+                PS.pick = PS.pick === q.id ? null : q.id;
+                drawPanel();
+                psDraw();
+              },
+              { translate: !['text', 'glb'].includes(q.s.k) },
+            );
+            b.setAttribute('aria-pressed', q === o);
+            return el(
+              'div',
+              { className: 'lay' },
+              b,
+              btn(q.hide ? 'Show' : 'Hide', () =>
+                pSet(() => {
+                  q.hide = !q.hide;
+                }),
+              ),
+              btn(
+                '✕',
+                () =>
+                  pSet(() => {
+                    p.D = p.D.filter((z) => z !== q);
+                  }),
+                { title: 'Delete', ariaLabel: 'Delete ' + q.name },
+              ),
+            );
+          }),
+        ),
+        o &&
+          sec(
+            'Chosen object',
+            o.s.k === 'text' &&
+              row(
+                'Text',
+                el('input', {
+                  type: 'text',
+                  maxLength: 24,
+                  value: o.s.t,
+                  ariaLabel: '3D text',
+                  oninput: (e) => {
+                    if (!e.target.value.trim()) return;
+                    o.name = o.s.t = e.target.value;
+                    psDraw();
+                  },
+                  onchange: pSnap,
+                }),
+              ),
+            pS('Object size', o, 'sc', 10, 1200, '%'),
+            pS('Turn left / right', o, 'ry', -180, 180, '°'),
+            pS('Up / down', o, 'y', -200, 800),
+            pS('Lean forward / back', o, 'rx', -180, 180, '°'),
+            pS('Lean to the side', o, 'rz', -180, 180, '°'),
+            ['text', 'shape', 'icon', 'pic'].includes(o.s.k) && pS('Thickness', o, 'd', 1, 60),
+            o.m.t === 'own' &&
+              G &&
+              G.slice(0, 16).filter((g) => !g.img).length > 0 &&
+              more(
+                'Colours of this object',
+                ...G.slice(0, 16).map(
+                  (g, i) =>
+                    !g.img &&
+                    row(
+                      g.n,
+                      el('input', {
+                        type: 'color',
+                        value: o.c[i] ?? g.c,
+                        ariaLabel: 'Colour: ' + g.n,
+                        oninput: (e) => {
+                          o.c[i] = e.target.value;
+                          psDraw();
+                        },
+                        onchange: pSnap,
+                      }),
+                    ),
+                ),
+              ),
+            btns(btn('Copy', pTwin), btn('Delete', pDrop)),
+          ),
+        sec(
+          'Add an object',
+          btns(
+            btn('3D text', () => add(T3D('TANKI'))),
+            btn('My picture in 3D', () =>
+              askPic(async (f) => {
+                const i = await keepPic(f);
+                add({ k: 'pic', i }, { d: 4 });
+              }),
+            ),
+            btn('My 3D model', () => E('ps3d').click(), { title: 'A .glb, .gltf, .obj or .stl file, for example from Blender' }),
+          ),
+          pL(
+            'Kind',
+            SHELF3.map((n) => [n, n]),
+            k,
+            (v) => {
+              PS.shelf = v;
+              drawPanel();
+            },
+          ),
+          el(
+            'div',
+            { className: 'pick props' },
+            L.map((s) => {
+              const b = btn(nameOf3(s), () => add(copy(s))),
+                c = objPic(s);
+              b.prepend(c ? again(c) : mk(8));
+              return b;
+            }),
+          ),
+        ),
+      ];
+    },
+    cam: (p) => {
+      const c = p.cam,
+        m = p.mo,
+        view = (n, q) =>
+          btn(n, () =>
+            pSet(() => {
+              Object.assign(c, q);
+            }),
+          );
+      return [
+        sec(
+          'Where the camera stands',
+          note(
+            'Drag the picture to go around the tank. The mouse wheel or two fingers zoom. Shift and drag moves the tank in the picture.',
+          ),
+          btns(
+            view('From the left', { yaw: -34, pitch: 9 }),
+            view('From the front', { yaw: 0, pitch: 7 }),
+            view('From the right', { yaw: 34, pitch: 9 }),
+            view('From the side', { yaw: 90, pitch: 6 }),
+            view('From behind', { yaw: 150, pitch: 14 }),
+            view('Low and mighty', { yaw: 26, pitch: 1.5, lens: 42 }),
+            view('From above', { yaw: 36, pitch: 38 }),
+          ),
+          pS('Around the tank', c, 'yaw', -180, 180, '°'),
+          pS('Height of the camera', c, 'pitch', 0, 80, '°'),
+          pS('Zoom', c, 'z', 25, 300, '%'),
+          pS('Tank left / right', c, 'x', -60, 60),
+          pS('Tank up / down', c, 'y', -60, 60),
+          pS('Wide lens', c, 'lens', 12, 80, '°'),
+        ),
+        sec(
+          'Camera in the video',
+          pL('Movement', Object.entries(MOVES), m.cam, (v) => {
+            pSet(() => {
+              m.cam = v;
+            });
+            psPlay(true);
+          }),
+          m.cam !== 'still' && m.cam !== 'round' && pS('How much', m, 'k', 0, 200, '%'),
+          pS('Length of the video', m, 'secs', 2, 20, ' s'),
+          pT('Words leave at the end', m, 'end'),
+          m.end && pT('Dark at the start and the end', m, 'dip'),
+          note(
+            'Snow, fireworks and the other effects start again without a jump, so the video can repeat for ever. Come closer, Move away and Fly down start from the beginning again.',
+          ),
+        ),
+      ];
+    },
+    save: (p) => {
+      const [, W, H] = FMT[p.fmt],
+        busy = !!PS.job,
+        k = +PS.size,
+        v = +PS.vs,
+        even = (n) => Math.round(n / 2) * 2;
+      if (busy)
+        return [
+          sec(
+            'Working…',
+            el('progress', { id: 'psProg', max: 1, value: PS.job.v }),
+            el('p', { id: 'psProgT', className: 'note', textContent: PS.job.text ?? '' }),
+            btns(
+              btn('Cancel', () => {
+                PS.job.stop = true;
+              }),
+            ),
+          ),
+        ];
+      return [
+        sec(
+          'Picture',
+          pL(
+            'Size',
+            [
+              ['1', `${W} × ${H}`],
+              ['2', `${W * 2} × ${H * 2}`],
+            ],
+            PS.size,
+            (q) => {
+              PS.size = q;
+              drawPanel();
+            },
+          ),
+          row(
+            'File',
+            segs({ png: 'PNG', jpg: 'JPG' }, PS.type, (q) => {
+              PS.type = q;
+              drawPanel();
+            }),
+          ),
+          note('The picture shows the moment you choose with the slider under the scene.'),
+          btns(
+            btn('Save the picture', () => savePhoto(W * k, H * k), { className: 'go' }),
+            navigator.clipboard?.write && typeof ClipboardItem !== 'undefined' && btn('Copy the picture', copyPhoto),
+          ),
+        ),
+        sec(
+          'Video',
+          pS('Length of the video', p.mo, 'secs', 2, 20, ' s'),
+          pL(
+            'Size',
+            [
+              ['1', `${W} × ${H}`],
+              [String(2 / 3), `${even((W * 2) / 3)} × ${even((H * 2) / 3)}`],
+              ['2', `${W * 2} × ${H * 2}`],
+            ],
+            PS.vs,
+            (q) => {
+              PS.vs = q;
+              drawPanel();
+            },
+          ),
+          pL(
+            'Pictures per second',
+            [
+              ['30', '30'],
+              ['60', '60'],
+            ],
+            p.mo.fps === 60 ? 60 : 30,
+            (q) =>
+              pSet(() => {
+                p.mo.fps = +q;
+              }),
+          ),
+          note('The video has no sound, so you can add your own music later.'),
+          btns(
+            btn('Make the video', () => saveFilm('film', even(W * v), even(H * v)), { className: 'go' }),
+            btn('Make a GIF', () => {
+              const q = 640 / Math.max(W, H);
+              saveFilm('gif', Math.round(W * q), Math.round(H * q));
+            }),
+          ),
+        ),
+        sec(
+          'Blender',
+          note(
+            'A zip with this scene, your tank and a script that builds snow, lights and fireworks in Blender and makes a realistic picture of it.',
+          ),
+          btns(btn('Save the Blender scene', saveBlend)),
+        ),
+        sec(
+          'Keep it',
+          note('Save keeps it on this computer, in this browser. A file you can also open on another computer.'),
+          btns(
+            btn('Save to a file', filePost),
+            btn('Open a file', () => E('psFile').click()),
+          ),
+        ),
+      ];
+    },
+  };
+  function drawPanel() {
+    const p = PS.now,
+      box = E('psPanel');
+    if (!p || !psOn()) return;
+    const act = document.activeElement,
+      key = box.contains(act) ? act.ariaLabel || act.textContent : null,
+      tag = act?.tagName,
+      y = E('psSide').scrollTop,
+      same = box.of === PS.tab;
+    box.of = PS.tab;
+    if (E('psName') !== act) E('psName').value = p.name;
+    E('psTabs').replaceChildren(
+      ...Object.entries(PTABS).map(([k, n]) =>
+        btn(
+          n,
+          () => {
+            PS.tab = k;
+            PS.add = '';
+            drawPanel();
+          },
+          { ariaPressed: String(k === PS.tab) },
+        ),
+      ),
+    );
+    box.replaceChildren(...PANELS[PS.tab](p).flat(9).filter(Boolean));
+    E('psSide').scrollTop = same ? y : 0;
+    if (key) [...box.querySelectorAll(tag)].find((e) => (e.ariaLabel || e.textContent) === key)?.focus({ preventScroll: true });
+    if (PS.tab === 'event') thumbs2();
+  }
+  function pTwin() {
+    const n = pNow(),
+      p = PS.now;
+    if (!n) return;
+    const o = { ...copy(n), id: n.k ? lid() : nid() };
+    if (n.k) o.y = clamp(o.y + 8, 0, 100);
+    else {
+      o.x += 60;
+      o.z += 40;
+    }
+    PS.pick = o.id;
+    pSet(() => {
+      (n.k ? p.L : p.D).push(o);
+    });
+  }
+  function pDrop() {
+    const n = pNow();
+    if (!n) return;
+    PS.pick = null;
+    pSet((p) => {
+      p.L = p.L.filter((q) => q !== n);
+      p.D = p.D.filter((q) => q !== n);
+    });
+  }
+  const keepBig = async (src) => {
+    const i = await load(src),
+      k = Math.min(1, 2560 / Math.max(i.width, i.height)),
+      c = mk(Math.max(1, (i.width * k) | 0), Math.max(1, (i.height * k) | 0)),
+      x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(i, 0, 0, c.width, c.height);
+    const id = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    PIX[id] = c;
+    return id;
+  };
+  /* saving */
+  const postName = () => plainName(PS.now.name || tr(EVENTS[PS.now.ev][0])),
+    bigPhoto = (W, H) => {
+      const c = photo(PS.now, (PS.now.mo.still / 100) * PS.now.mo.secs, W, H, true);
+      if (!c || SC.gl.isContextLost() || SC.bad) throw new Error('size');
+      return c;
+    };
+  async function savePhoto(W, H) {
+    psPlay(false);
+    psSay('Making the picture…');
+    await new Promise((r) => setTimeout(r, 40));
+    try {
+      const c = bigPhoto(W, H),
+        b = await new Promise((r) => c.toBlob(r, PS.type === 'png' ? 'image/png' : 'image/jpeg', 0.94));
+      if (!b) throw new Error('blob');
+      save(b, `${postName()}.${PS.type}`);
+      psSay('The picture is saved.');
+    } catch (e) {
+      console.error(e);
+      psSay('This computer cannot make a picture of that size. Choose a smaller one.', 1);
+    }
+    psDraw();
+  }
+  async function copyPhoto() {
+    try {
+      const [, W, H] = FMT[PS.now.fmt];
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobOf(bigPhoto(W, H), 'image/png') })]);
+      psSay('Copied. Paste it in Discord or anywhere else.');
+    } catch (e) {
+      console.warn(e);
+      psSay('This browser did not allow copying. Save the picture instead.', 1);
+    }
+    psDraw();
+  }
+  async function saveFilm(kind, W, H) {
+    if (PS.job) return;
+    psPlay(false);
+    cancelAnimationFrame(psAsk);
+    psAsk = 0;
+    const job = (PS.job = { stop: false, v: 0, text: '' }),
+      p = JSON.parse(JSON.stringify(PS.now)),
+      t0 = performance.now();
+    PS.tab = 'save';
+    drawPanel();
+    for (const id of ['psPlay', 'psMoment', 'psFmt']) E(id).disabled = true;
+    let show = 0;
+    const tell = (v) => {
+      job.v = v;
+      const n = performance.now();
+      if (n - show < 150) return;
+      show = n;
+      if (E('psProg')) E('psProg').value = v;
+      const left = Math.round((((n - t0) / 1000) * (1 - v)) / Math.max(v, 0.001)),
+        q = E('psProgT');
+      if (q && v > 0.03) q.textContent = `${Math.round(v * 100)}% · ${left} s`;
+    };
+    try {
+      const r = await (kind === 'gif' ? gif(p, W, H, 15, tell, job) : film(p, W, H, p.mo.fps === 60 ? 60 : 30, tell, job));
+      if (r) {
+        save(r[0], `${postName()}.${r[1]}`);
+        psSay(kind === 'gif' ? 'The GIF is saved.' : 'The video is saved.');
+        PS.last = r;
+      } else psSay('Stopped.');
+    } catch (e) {
+      console.error(e);
+      psSay(
+        kind === 'gif'
+          ? 'Could not make the GIF.'
+          : 'This browser could not make that video. Choose a smaller size, or use Chrome or Edge.',
+        1,
+      );
+    }
+    PS.job = null;
+    for (const id of ['psPlay', 'psMoment', 'psFmt']) E(id).disabled = false;
+    if (psOn()) {
+      drawPanel();
+      psFit();
+    }
+  }
+  function keepPost() {
+    const p = PS.now;
+    if (!p.name.trim()) p.name = tr(EVENTS[p.ev][0]);
+    let n = p.name.trim();
+    if (!PS.id) {
+      const base = n;
+      for (let i = 2; PS.list.some((q) => q.name === n); i++) n = `${base} ${i}`;
+    }
+    p.name = n;
+    p.id = PS.id ?? 'an-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    PS.id = p.id;
+    const c = { ...copy(p), tank: tankNow() },
+      i = PS.list.findIndex((q) => q.id === p.id);
+    i < 0 ? PS.list.push(c) : PS.list.splice(i, 1, c);
+    PS.was = JSON.stringify(p);
+    studio.keep();
+    drawPanel();
+    psSay('Saved. You find it under Event, My announcements.');
+  }
+  async function openPost(q) {
+    await ready(usedIn(JSON.stringify(q)));
+    PS.now = copy(q);
+    PS.id = PS.list.some((z) => z.id === q.id) ? q.id : null;
+    PS.pick = null;
+    pSnap();
+    await tankOn(q.tank);
+    drawPanel();
+    psFit();
+    await psTank();
+  }
+  const packPost = () => {
+    const p = { ...copy(PS.now), tank: tankNow() },
+      j = JSON.stringify(p),
+      w = MKS.list.find((q) => q.id === garage.paint) ?? (garage.paint === DRAFT ? MKS.draft : null),
+      pw = w && packMine(w),
+      use = (O, f) =>
+        Object.fromEntries(
+          Object.entries(O)
+            .filter(([k]) => j.includes(`"${k}"`))
+            .map(([k, v]) => [k, f(v)]),
+        );
+    return {
+      app: 'event-box-announcement',
+      v: 1,
+      post: p,
+      wear: pw,
+      pics: use(PIX, (c) => c.toDataURL('image/webp', 0.93)),
+      meshes: use(MESH, b64),
+    };
+  };
+  const filePost = () => save(new Blob([JSON.stringify(packPost())], { type: 'application/json' }), postName() + '.json');
+  async function filesBack(d) {
+    let j = JSON.stringify(d.post ?? d.paint);
+    for (const [k, u] of Object.entries(d.pics ?? {})) {
+      if (!/^data:image\/(png|jpeg|webp);/.test(u) || !/^[\w-]+$/.test(k)) throw 0;
+      j = j.replaceAll(`"${k}"`, `"${await keepBig(u)}"`);
+    }
+    for (const [k, a] of Object.entries(d.meshes ?? {})) {
+      if (!/^\w+$/.test(k)) throw 0;
+      const v = new Float32Array(Uint8Array.from(atob(a), (c) => c.charCodeAt(0)).buffer);
+      if (v.length % 24) throw 0;
+      j = j.replaceAll(`"${k}"`, `"${keepMesh(v)}"`);
+    }
+    return JSON.parse(j);
+  }
+  async function readPost(f) {
+    try {
+      const d = JSON.parse(await f.text());
+      if (d?.app !== 'event-box-announcement') throw 0;
+      const q = tidyPost(await filesBack(d));
+      q.id = '';
+      if (d.wear?.paint) {
+        const w = tidyMine(await filesBack(d.wear)),
+          same = MKS.list.find((z) => {
+            const a = { ...z };
+            delete a.id;
+            return z.name === w.name && JSON.stringify(a.D.length) === JSON.stringify(w.D.length);
+          });
+        await ready(usedIn(JSON.stringify(w)));
+        if (same) q.tank.paint = same.id;
+        else {
+          const id = 'my-' + Date.now().toString(36);
+          w.id = id;
+          w.name ||= tr('My new paint');
+          putMine(w, id);
+          MKS.list.push(w);
+          shelve();
+          q.tank.paint = id;
+        }
+      }
+      await openPost(q);
+      psSay('Announcement opened.');
+    } catch (e) {
+      console.warn(e);
+      psSay('That file is not an announcement from this page.', 1);
+    }
+  }
+  const psModel = async (f) => {
+    try {
+      psSay('Opening the 3D file…');
+      await import3(f, (s, name) => {
+        const n = placed(O(s, -2.8, 1, 220), PS.now.cam.yaw);
+        n.s = s;
+        n.name = name || '3D model';
+        PS.pick = n.id;
+        PS.tab = 'things';
+        pSet((p) => {
+          p.D.push(n);
+        });
+      });
+      psSay('The 3D model stands next to your tank. Drag it to its place.');
+    } catch (e) {
+      console.warn(e);
+      psSay(e.say ?? 'That 3D file could not be opened.', 1);
+    }
+  };
+  const psFile1 = (f) =>
+    /\.(glb|gltf|obj|stl)$/i.test(f.name)
+      ? psModel(f)
+      : /\.json$/i.test(f.name)
+        ? readPost(f)
+        : picFile(f, async (u) => {
+            const id = await keepBig(u),
+              n = { ...LAY0.pic, img: id, id: lid(), x: 50, y: 40, s: 30 };
+            PS.pick = n.id;
+            PS.tab = 'text';
+            pSet((p) => {
+              p.L.push(n);
+            });
+          });
+  E('psPlay').onclick = () => psPlay(!PS.play);
+  E('psMoment').oninput = (e) => {
+    if (PS.play) psPlay(false);
+    PS.now.mo.still = +e.target.value;
+    psDraw();
+  };
+  E('psMoment').onchange = pSnap;
+  E('psFmt').onchange = (e) => {
+    pSet((p) => {
+      p.fmt = e.target.value;
+    });
+    psFit();
+  };
+  E('psUndo').onclick = () => pBack(PS.U, PS.R);
+  E('psRedo').onclick = () => pBack(PS.R, PS.U);
+  E('psSave').onclick = keepPost;
+  E('psNew').onclick = () => {
+    PS.id = null;
+    const p = eventPost(PS.now.ev, PS.now.fmt);
+    PS.now = p;
+    PS.pick = null;
+    PS.tab = 'event';
+    pSnap();
+    drawPanel();
+    psFit();
+    psSay('A new announcement. Choose the event.');
+  };
+  E('psName').oninput = (e) => {
+    PS.now.name = e.target.value.slice(0, 40);
+  };
+  E('psName').onchange = pSnap;
+  E('psFile').onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) readPost(f);
+  };
+  E('ps3d').onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) psModel(f);
+  };
+  for (const [k, [n]] of Object.entries(FMT)) E('psFmt').append(new Option(n, k));
+  let psLang = '';
+  addEventListener('resize', () => {
+    const l = document.documentElement.lang;
+    if (l === psLang) return;
+    psLang = l;
+    PS.thumbs = null;
+    signPics.clear();
+    if (psOn() && !PS.job) drawPanel();
+  });
+  new ResizeObserver(() => {
+    if (psOn() && !PS.job) psFit();
+  }).observe(E('psStage'));
+  addEventListener(
+    'keydown',
+    (e) => {
+      if (!psOn() || !E('tour').hidden || !PS.now) return;
+      e.stopImmediatePropagation();
+      const k = e.key.toLowerCase(),
+        typing = e.target.matches('input[type=text],textarea');
+      if (PS.job) {
+        if (k === 'escape') PS.job.stop = true;
+        return;
+      }
+      if (typing) return;
+      if (e.ctrlKey || e.metaKey) {
+        if (k === 'z') {
+          e.preventDefault();
+          e.shiftKey ? pBack(PS.R, PS.U) : pBack(PS.U, PS.R);
+        }
+        if (k === 'y') {
+          e.preventDefault();
+          pBack(PS.R, PS.U);
+        }
+        if (k === 'd') {
+          e.preventDefault();
+          pTwin();
+        }
+        if (k === 's') {
+          e.preventDefault();
+          keepPost();
+        }
+        return;
+      }
+      if (e.target.matches('select,input')) return;
+      if (k === ' ' && !e.target.matches('button,summary')) {
+        e.preventDefault();
+        return psPlay(!PS.play);
+      }
+      const n = pNow();
+      if (!n) return;
+      if (k === 'escape') {
+        PS.pick = null;
+        drawPanel();
+        return psDraw();
+      }
+      if (k === 'delete' || k === 'backspace') {
+        e.preventDefault();
+        return pDrop();
+      }
+      const a = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
+      if (!a) return;
+      e.preventDefault();
+      if (n.k) {
+        const s = e.shiftKey ? 5 : 0.5;
+        n.x = Math.round((n.x + a[0] * s) * 10) / 10;
+        n.y = Math.round((n.y + a[1] * s) * 10) / 10;
+      } else {
+        const s = e.shiftKey ? 50 : 8,
+          y = rad(PS.now.cam.yaw);
+        n.x = Math.round(n.x + (a[0] * Math.cos(y) + a[1] * Math.sin(y)) * s);
+        n.z = Math.round(n.z + (-a[0] * Math.sin(y) + a[1] * Math.cos(y)) * s);
+      }
+      psDraw();
+      clearTimeout(PS.kt);
+      PS.kt = setTimeout(pSnap, 400);
+    },
+    true,
+  );
+  addEventListener(
+    'paste',
+    (e) => {
+      if (!psOn()) return;
+      e.stopImmediatePropagation();
+      const f = e.clipboardData.files[0];
+      if (f && !PS.job) {
+        e.preventDefault();
+        psFile1(f);
+      }
+    },
+    true,
+  );
+  addEventListener(
+    'drop',
+    (e) => {
+      if (!psOn()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      document.body.classList.remove('over');
+      const f = e.dataTransfer.files[0];
+      if (f && !PS.job) psFile1(f);
+    },
+    true,
+  );
   studio.world = {
     deco: async () => {
       const p = mineOf(garage.paint);
@@ -13079,7 +17833,7 @@
             .filter(changed)
             .map((k) => [k, KEPT[k] ?? JSON.stringify(roomBox(k))]),
         ),
-        box = goldNow + JSON.stringify(suit) + Object.values(rooms).join('') + JSON.stringify(mineState()),
+        box = goldNow + JSON.stringify(suit) + Object.values(rooms).join('') + JSON.stringify(mineState()) + JSON.stringify(posterState()),
         saved = snap(); // big things go in a store of their own and are written once
       for (const d of Object.values(saved))
         if (d)
@@ -13101,6 +17855,7 @@
           suit,
           garage: { ...garage },
           mine: copy(mineState()),
+          posters: copy(posterState()),
         },
         ready = new Map();
       for (const [id, v] of use) ready.set(id, await picBlob(v));
@@ -13218,6 +17973,7 @@
         some = Object.keys(old).length > 0;
         await mineBack(s.mine);
         some ||= MKS.list.length > 0 || MKS.open;
+        if (await posterBack(s.posters)) some = true;
         for (const [k, v] of Object.entries(s.rooms ?? {})) {
           const [a, n, i] = k.split('/');
           if (FLAT[k] || GAME[a]?.[n]?.[i]) KEPT[k] = v;

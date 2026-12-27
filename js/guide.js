@@ -255,6 +255,12 @@
           title: 'Give it a name',
           text: 'Save paint keeps it under My paints, with the name you type. Final picture makes one big image of your tank to share.',
         },
+        {
+          see: '#psPlay',
+          title: 'Make a poster or a video',
+          text: 'Your finished tank stands in a real scene: snow, fireworks, lights and your own words. Pick an event, change what you like and save a picture, a video or a GIF.',
+          go: page('poster'),
+        },
         { see: '#pnGo', title: 'Take it for a drive', text: 'This opens the battle with your tank in this paint.' },
       ],
     },

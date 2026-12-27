@@ -14,6 +14,16 @@ Open **Paints** and click **Design my own tank**. Give it a name and save it. Ev
 - **Trees**: change, decorate, replace or remove the tree and the two bushes of the battle map (tree-05, tree-12 and tree-18).
 - **Card**: the garage picture. Remove the paint can, put your own picture in its place, and move or resize everything.
 
+### Posters and videos
+
+Open **Posters and videos**, or click **Make a poster or a video** in the Final picture window. Your tank stands in a 3D scene with all its paint, metal and objects.
+
+- **Event**: one click makes a whole scene (New Year, Christmas, Halloween, Carnival and more).
+- **Scene, Lighting, Effects**: sky, landscape, ground, your own background, light, fireworks, snow, confetti and more.
+- **Text, Objects, Camera**: drag words, objects and the camera in the picture.
+- **Save**: picture (PNG or JPG, up to double size), MP4 video, GIF, or a Blender scene. Videos have no sound. Chrome and Edge make the best videos.
+- **Blender scene**: unpack the zip, open `make-scene.py` in Blender under Scripting, run it and press F12.
+
 ### Work with Blender
 
 1. In **Objects**, click **Download for Blender**.
