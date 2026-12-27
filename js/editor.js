@@ -986,10 +986,12 @@
     studio.keep();
   };
   const bar = () => {
+    if (draftOn()) return barMine();
     E('gUndo').disabled = !gU.length;
     E('gRedo').disabled = !gR.length;
   };
   const back = (a, b) => {
+    if (draftOn()) return a === gU ? backMine(mU, mR) : backMine(mR, mU);
     if (!a.length) return;
     b.push(gWas);
     if (a === gU && gWas === allMark) applyAll = false;
@@ -1913,6 +1915,7 @@
     gameImg = (i) => (gPics[i] ??= load(GF[i])),
     raw16 = (s, T) => new T(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
   const PAINTS = [
+      'My paints',
       'Circuits',
       'Garage paints',
       'Shop',
@@ -2208,9 +2211,14 @@
       underKey = 'game';
       return M.det;
     }
-    const k = B0.paint;
+    const own = mineOf(B0.paint),
+      k = B0.paint + (own ? '#' + TX[B0.paint].rev + live + (own.lie === 'wrap' ? garage.h + garage.hv : '') : '');
     if (underKey !== k || !under.a) {
       underKey = k;
+      if (own) {
+        under = { a: wearMine(own, M) };
+        return under.a;
+      }
       const c = mk(1024),
         x = c.getContext('2d'),
         t = TX[k] ?? TX['g-green'];
@@ -2489,7 +2497,7 @@
       sep = z && (M.pics || z.po || z.gl || z.mo + z.ro + z.op !== 300) ? [] : null;
     const flat = M.flat,
       base = flat ? null : underTank(),
-      key = JSON.stringify(B0) + live;
+      key = JSON.stringify(B0) + live + underKey;
     if (atlas?.k === key) return atlas.c;
     const c = mk(1024),
       x = c.getContext('2d');
@@ -2904,15 +2912,15 @@
     return [cy, sp * sy, -cp * sy, 0, cp, sp, sy, -sp * cy, cp * cy];
   };
   const scale3 = () => {
-    const r = c3.getBoundingClientRect(),
+    const r = shotR ?? c3.getBoundingClientRect(),
       z = Math.min(r.width, r.height) * 2.5 * view3.z;
     return [z / r.width, z / r.height];
   };
   function draw3() {
     const g = g3d;
     if (!g || !P3 || !gOpen) return;
-    const r = c3.getBoundingClientRect(),
-      d = Math.min(2, devicePixelRatio || 1),
+    const r = shotR ?? c3.getBoundingClientRect(),
+      d = shotR ? 1 : Math.min(2, devicePixelRatio || 1),
       W = Math.max(1, (r.width * d) | 0),
       H = Math.max(1, (r.height * d) | 0);
     if (c3.width !== W || c3.height !== H) {
@@ -3875,7 +3883,7 @@
   const el = (t, a = {}, ...k) => {
     const e = document.createElement(t);
     for (const [n, v] of Object.entries(a)) if (v !== undefined) n.startsWith('on') || n in e ? (e[n] = v) : e.setAttribute(n, v);
-    e.append(...k.flat().filter((q) => q != null && q !== false));
+    e.append(...k.flat(9).filter((q) => q != null && q !== false));
     return e;
   };
   const sec = (t, ...k) => el('section', {}, t && el('h2', { textContent: t }), ...k),
@@ -4116,12 +4124,16 @@
   let seek = '';
   const shelfOf = (now, set, only) => {
     if (only && !PAINTS.includes(group)) group = PAINTS.includes(TX[now]?.group) ? TX[now].group : 'Circuits';
+    if (group === 'My paints' && (!MKS.list.length || MKS.open)) group = 'Circuits';
     const box = el('div', { className: 'pick' }),
       list = () => {
         const q = seek.trim().toLowerCase(),
           l = q
             ? TEX2.filter(
-                (t) => (!only || t.img != null) && (t.name.toLowerCase().includes(q) || tr(t.name).toLowerCase().includes(q)),
+                (t) =>
+                  !(MKS.open && isMine(t.id)) &&
+                  (!only || t.img != null) &&
+                  (t.name.toLowerCase().includes(q) || tr(t.name).toLowerCase().includes(q)),
               ).slice(0, 80)
             : TEX2.filter((t) => t.group === group);
         box.replaceChildren(
@@ -4163,10 +4175,13 @@
             onchange: (e) => {
               group = e.target.value;
               seek = '';
-              gUI();
+              draftOn() ? drawMaker() : gUI();
             },
           },
-          og('Paints from the game', PAINTS),
+          og(
+            'Paints from the game',
+            PAINTS.filter((g) => g !== 'My paints' || (MKS.list.length && !MKS.open)),
+          ),
           !only && og('More textures', DRAWN),
         ),
       ),
@@ -6229,7 +6244,14 @@
     (e) => {
       if (!gOpen) return;
       e.stopImmediatePropagation();
-      if (page === 'paints') return;
+      if (page === 'paints') {
+        const f = e.clipboardData.files[0];
+        if (f) {
+          e.preventDefault();
+          mineFile(f);
+        }
+        return;
+      }
       if (e.clipboardData.files[0]) dropIn(e.clipboardData.files[0]);
     },
     true,
@@ -6241,7 +6263,7 @@
       e.preventDefault();
       e.stopImmediatePropagation();
       document.body.classList.remove('over');
-      if (e.dataTransfer.files[0] && page !== 'paints') dropIn(e.dataTransfer.files[0]);
+      if (e.dataTransfer.files[0]) (page === 'paints' ? mineFile : dropIn)(e.dataTransfer.files[0]);
     },
     true,
   );
@@ -6370,7 +6392,13 @@
       markPage();
       return studio.battle.open();
     }
-    if (p === 'paints') return openRoom(tankId('t'), p).then(wearNow);
+    if (p === 'paints')
+      return openRoom(tankId('t'), p).then(() => {
+        if (MKS.open && page === 'paints') {
+          wearQuiet(DRAFT);
+          drawMaker();
+        } else wearNow();
+      });
     return openRoom(
       p === 'gold' ? goldRoom() : p === 'items' ? tankId('i') : p === 'turrets' ? tankId('t') : p === 'hulls' ? tankId('h') : lastIn[p],
     );
@@ -6604,6 +6632,8 @@
         const on = q.value === t.id;
         if (on !== (q.getAttribute('aria-pressed') === 'true')) q.setAttribute('aria-pressed', on);
       });
+    b.translate = !isMine(t.id) || t.name === 'My new paint';
+    mineBar();
   }
   E('pnFind').oninput = paintList;
   E('pnKind').onchange = () => {
@@ -6624,7 +6654,7 @@
     paint3();
   };
   const paintFile = async (p) => {
-    const b = await rawFile(GF[p.img]);
+    const b = p.my ? await blobOf(p.pic, 'image/png') : await rawFile(GF[p.img]);
     return [
       tr(p.name)
         .normalize('NFD')
@@ -6636,6 +6666,17 @@
   };
   E('pnSave').onclick = async () => {
     try {
+      if (mineOf(garage.paint)) {
+        if (MKS.open) mSnap();
+        live = false;
+        await zipMine(garage.paint);
+        (MKS.open
+          ? mkSay
+          : (t) => {
+              E('pnMsg').textContent = t;
+            })('Saved a zip with the final picture, the garage card and the game files.');
+        return;
+      }
       const [n, b] = await paintFile(TX[garage.paint]);
       save(b, n);
       E('pnMsg').textContent = 'Saved the original picture of this paint.';
@@ -6689,6 +6730,1861 @@
       else gameImg(GAME.mine[FLAT[id][1]]).then(put);
     }
     if (PARTS.length > 1) nav.append(el('hr'));
+  }
+  /* ---------- paint maker: your own paint, the metal around it, the garage card and the final picture ---------- */
+  const MATS = {
+    plate: 'Game metal',
+    silver: 'Silver',
+    'brushed-steel': 'Brushed steel',
+    'black-chrome': 'Black chrome',
+    'polished-gold': 'Gold',
+    'hammered-gold': 'Hammered gold',
+    'rose-gold': 'Rose gold',
+    'hammered-copper': 'Copper',
+    'tread-plate': 'Tread plate',
+    shipwreck: 'Rusty',
+    'woven-black': 'Carbon',
+    'black-leather': 'Leather',
+    walnut: 'Wood',
+    granite: 'Stone',
+  };
+  const mat0 = () => ({ t: 'plate', img: null, col: '#c8102e', tint: 0, sc: 100 });
+  const MY0 = () => ({
+    name: '',
+    base: 'col',
+    col: '#c8102e',
+    img: null,
+    tx: 'g-carbon',
+    lie: 'tile',
+    mir: false,
+    sc: 100,
+    rot: 0,
+    ox: 0,
+    oy: 0,
+    b: 0,
+    s: 100,
+    c: 100,
+    L: [],
+    fr: { on: true, w: 5, up: 70, riv: true, rz: 100, rd: 34, m: mat0() },
+    me: { m: 'keep', k: 100, m2: { ...mat0(), t: 'polished-gold' } },
+    fit: { on: true, sh: 100, wear: 12, grain: 0 },
+    card: { m: mat0(), cover: 85, edge: 4, riv: true, can: 'metal', brush: true, wood: '#a5521f', bg: 'none' },
+  });
+  var MKS = { list: [], draft: null, open: false, id: null, from: 'g-green', tab: 'paint', layer: null };
+  const DRAFT = 'my-draft',
+    isMine = (id) => /^my-/.test(id ?? ''),
+    mineOf = (id) => TX[id]?.my;
+  /* checks a paint that comes from a file or from the last visit */
+  const MRANGE = {
+    sc: [10, 400],
+    rot: [-180, 180],
+    ox: [-100, 100],
+    oy: [-100, 100],
+    b: [-80, 80],
+    s: [0, 250],
+    c: [40, 200],
+    'fr.w': [1, 20],
+    'fr.up': [0, 100],
+    'fr.rz': [30, 250],
+    'fr.rd': [12, 90],
+    'me.k': [0, 100],
+    'fit.sh': [0, 100],
+    'fit.wear': [0, 100],
+    'fit.grain': [0, 100],
+    'card.cover': [0, 100],
+    'card.edge': [0, 14],
+  };
+  function tidyMine(d) {
+    const z = MY0(),
+      n = fill2(z, d ?? {}),
+      hexOk = (o, k, f) => {
+        if (!/^#[0-9a-f]{6}$/i.test(o[k])) o[k] = f;
+      },
+      one = (o, k, l, f) => {
+        if (!l.includes(o[k])) o[k] = f;
+      };
+    for (const [p, [a, b]] of Object.entries(MRANGE)) {
+      const q = p.split('.'),
+        k = q.pop(),
+        o = q.reduce((x, y) => x[y], n),
+        f = q.reduce((x, y) => x[y], z);
+      o[k] = Number.isFinite(o[k]) ? clamp(o[k], a, b) : f[k];
+    }
+    for (const m of [n.fr.m, n.me.m2, n.card.m]) {
+      hexOk(m, 'col', '#c8102e');
+      m.tint = clamp(+m.tint || 0, 0, 100);
+      m.sc = clamp(+m.sc || 100, 20, 300);
+      if (m.t === 'img' ? !PIX[m.img] : m.t !== 'plate' && (!TX[m.t] || isMine(m.t))) m.t = 'plate';
+    }
+    hexOk(n, 'col', z.col);
+    hexOk(n.card, 'wood', z.card.wood);
+    one(n, 'base', ['col', 'img', 'tex'], 'col');
+    one(n, 'lie', ['tile', 'wrap'], 'tile');
+    one(n.me, 'm', ['keep', 'none', 'new'], 'keep');
+    one(n.card, 'can', ['metal', 'label', 'none'], 'metal');
+    one(n.card, 'bg', ['none', 'light', 'dark'], 'none');
+    if (n.base === 'img' && !PIX[n.img]) n.base = 'col';
+    if (!TX[n.tx] || isMine(n.tx)) n.tx = z.tx;
+    n.name = String(n.name).slice(0, 40);
+    n.L = (Array.isArray(d?.L) ? d.L : [])
+      .filter(
+        (l) =>
+          l &&
+          ['shape', 'icon', 'text', 'pic'].includes(l.k) &&
+          (l.k !== 'shape' || SHAPES[l.sh2]) &&
+          (l.k !== 'icon' || ICON[l.ic]) &&
+          (l.k !== 'pic' || PIX[l.img]),
+      )
+      .slice(0, 40)
+      .map((l) => {
+        const o = fill2(newLayer(l.k), l);
+        if (l.k === 'shape') o.sh2 = l.sh2;
+        if (l.k === 'icon') o.ic = l.ic;
+        if (l.k === 'pic') Object.assign(o, { img: l.img, cutout: '' });
+        if (l.k === 'text')
+          Object.assign(o, { text: String(l.text ?? '').slice(0, 24) || 'TEXT', font: FNT[l.font] ? l.font : 0, gap: 0, bend: 0, fh: 15 });
+        for (const k of ['x', 'y', 'w', 'h', 'rot', 'op', 'line']) if (!Number.isFinite(o[k])) o[k] = newLayer(l.k)[k];
+        o.w = clamp(o.w, 0.5, 200);
+        o.h = clamp(o.h, 0.5, 200);
+        o.over = true;
+        o.fill = 'one';
+        return o;
+      });
+    return n;
+  }
+  /* the picture of a paint before it goes on the tank */
+  const noise1 = {};
+  function evenNoise(seed, f, oct) {
+    return (noise1[seed] ??= (() => {
+      const N = 512,
+        c = cloud(rngOf(seed), f, oct),
+        a = new Float32Array(N * N),
+        n = new Uint32Array(4096);
+      for (let i = 0; i < a.length; i++) a[i] = c((i % N) / N, ((i / N) | 0) / N);
+      let lo = 1,
+        hi = 0;
+      for (const v of a) {
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      for (let i = 0; i < a.length; i++) n[(((a[i] - lo) / (hi - lo)) * 4095) | 0]++;
+      for (let i = 1; i < 4096; i++) n[i] += n[i - 1];
+      for (let i = 0; i < a.length; i++) a[i] = n[(((a[i] - lo) / (hi - lo)) * 4095) | 0] / a.length;
+      return a;
+    })());
+  } // every value from 0 to 1 comes equally often
+  let platePic = null;
+  const plateOf = () =>
+    (platePic ??= (() => {
+      // speckled steel, like the plate behind the paints in the game's garage
+      const N = 512,
+        a = evenNoise('plate', 3, 6),
+        b = evenNoise('chips', 24, 4),
+        R = rngOf('steel'),
+        c = mk(N),
+        x = c.getContext('2d'),
+        d = x.createImageData(N, N);
+      for (let i = 0; i < N * N; i++) {
+        const big = a[i],
+          v = clamp(92 + (big - 0.5) * 78 + (b[i] - 0.5) * 74 + (R() - 0.5) * 38, 18, 226);
+        d.data.set([v, v * 1.005, v * 1.015, 255], i * 4);
+      }
+      x.putImageData(d, 0, 0);
+      x.lineCap = 'round';
+      for (let i = 0; i < 46; i++) {
+        const X = R() * N,
+          Y = R() * N,
+          l = 10 + R() * 60,
+          t = -0.9 + R() * 0.5;
+        x.strokeStyle = R() > 0.5 ? '#ffffff30' : '#00000048';
+        x.lineWidth = 0.5 + R();
+        x.beginPath();
+        x.moveTo(X, Y);
+        x.lineTo(X + Math.cos(t) * l, Y + Math.sin(t) * l);
+        x.stroke();
+      }
+      return c;
+    })());
+  const matKeep = new Map();
+  function matOf(m) {
+    // the tile of a metal or any other material, with its tint
+    const src = m.t === 'img' && PIX[m.img] ? PIX[m.img] : m.t === 'plate' || !TX[m.t] ? plateOf() : tileOf(m.t, TX[m.t].c);
+    if (!m.tint) return src;
+    const key = [m.t, m.img, m.col, m.tint].join();
+    if (matKeep.has(key)) return matKeep.get(key);
+    if (matKeep.size > 12) matKeep.clear();
+    const c = mk(src.width, src.height),
+      x = c.getContext('2d');
+    x.drawImage(src, 0, 0);
+    x.globalAlpha = m.tint / 100;
+    x.globalCompositeOperation = 'color';
+    x.fillStyle = m.col;
+    x.fillRect(0, 0, c.width, c.height);
+    x.globalCompositeOperation = 'soft-light';
+    x.fillRect(0, 0, c.width, c.height);
+    matKeep.set(key, c);
+    return c;
+  }
+  function spread(x, m, S, u = 96) {
+    const c = matOf(m),
+      p = x.createPattern(c, 'repeat');
+    p.setTransform(new DOMMatrix().scale((u * m.sc) / 100 / Math.min(c.width, c.height)));
+    x.fillStyle = p;
+    x.fillRect(0, 0, S, S);
+  }
+  function tileOfMine(p) {
+    const T0 = p.base === 'img' ? PIX[p.img] : p.base === 'tex' ? tileOf(p.tx, TX[p.tx].c) : null,
+      max = live ? 512 : 1024,
+      asp = T0 ? T0.width / T0.height : 1,
+      w = Math.max(8, Math.round(asp >= 1 ? max : max * asp)),
+      h = Math.max(8, Math.round(asp >= 1 ? max / asp : max)),
+      c = mk(w, h),
+      x = c.getContext('2d', { willReadFrequently: true });
+    x.imageSmoothingQuality = 'high';
+    x.fillStyle = p.col;
+    x.fillRect(0, 0, w, h);
+    if (T0) x.drawImage(T0, 0, 0, w, h);
+    if (p.b || p.s !== 100 || p.c !== 100) {
+      const d = x.getImageData(0, 0, w, h),
+        a = d.data,
+        s = p.s / 100,
+        k = p.c / 100,
+        b = 128 + p.b * 1.28;
+      for (let i = 0; i < a.length; i += 4) {
+        const g = a[i] * 0.3 + a[i + 1] * 0.59 + a[i + 2] * 0.11;
+        for (let j = 0; j < 3; j++) a[i + j] = (g + (a[i + j] - g) * s - 128) * k + b;
+      }
+      x.putImageData(d, 0, 0);
+    }
+    if (p.L.length) {
+      const S = Math.min(w, h);
+      x.save();
+      x.translate(w / 2, h / 2);
+      x.scale(S / 64, S / 64);
+      for (const l of p.L) putLayer(x, { ...l, over: true }, S, null);
+      x.restore();
+    }
+    if (!p.mir) return c;
+    const o = mk(w * 2, h * 2),
+      y = o.getContext('2d');
+    for (const [i, j] of [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ]) {
+      y.setTransform(i ? -1 : 1, 0, 0, j ? -1 : 1, i ? w * 2 : 0, j ? h * 2 : 0);
+      y.drawImage(c, 0, 0);
+    }
+    return o;
+  }
+  const paintUnits = (p) => (110 * p.sc) / 100,
+    placeMine = (p, c) =>
+      new DOMMatrix()
+        .translate(128 + p.ox * 0.64, 128 + p.oy * 0.64)
+        .rotate(p.rot)
+        .scale((paintUnits(p) / Math.min(c.width, c.height)) * (p.mir ? 2 : 1))
+        .translate(-c.width / 2, -c.height / 2);
+  /* one big picture laid over the whole tank like a cloth */
+  function drape(x, p, c, M) {
+    const hull = geoOf(GAME.h[garage.h][garage.hv][1]),
+      at = M.tank === 't' ? mountOf({ g: hull }) : [0, 0, 0],
+      X = Math.max(-hull.low[0], hull.high[0]),
+      Z = Math.max(-hull.low[2], hull.high[2]),
+      top = M.g.high[1],
+      k = (Math.max((2 * X) / c.width, (2 * Z) / c.height) * p.sc) / 100,
+      a = (p.rot * Math.PI) / 180,
+      ca = Math.cos(a),
+      sa = Math.sin(a),
+      pat = x.createPattern(c, 'repeat'),
+      mid = [(hull.low[0] + hull.high[0]) / 2, (hull.low[2] + hull.high[2]) / 2];
+    const flat = (v, n) => {
+      const d = top - v[1],
+        up = Math.abs(n[1]) > 0.5,
+        side = !up && Math.abs(n[0]) >= Math.abs(n[2]);
+      const u = -(v[0] + at[0] - mid[0] + (side ? Math.sign(n[0]) * d : 0)),
+        w = v[2] + at[2] - mid[1] + (!up && !side ? Math.sign(n[2]) * d : 0),
+        U = u - (p.ox / 100) * X,
+        W = -w - (p.oy / 100) * Z;
+      return [(U * ca + W * sa) / k + c.width / 2, (-U * sa + W * ca) / k + c.height / 2];
+    }; // u to the right, up on the picture is the front of the tank
+    x.lineWidth = 0.9;
+    x.lineJoin = 'round';
+    for (const part of M.PARTS)
+      for (const t of part.tri) {
+        const [A, B, C] = t.v.map((v) => flat(v, t.n)),
+          [a0, b0, c0] = t.uv,
+          d = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]);
+        if (Math.abs(d) < 1e-6) continue;
+        const m = [0, 1].map((j) => {
+          const e = b0[j] - a0[j],
+            f = c0[j] - a0[j],
+            q = (e * (C[1] - A[1]) - f * (B[1] - A[1])) / d,
+            r = (f * (B[0] - A[0]) - e * (C[0] - A[0])) / d;
+          return [q, r, a0[j] - q * A[0] - r * A[1]];
+        });
+        pat.setTransform(new DOMMatrix([m[0][0], m[1][0], m[0][1], m[1][1], m[0][2], m[1][2]]));
+        x.fillStyle = x.strokeStyle = pat;
+        poly(x, t.uv);
+        x.stroke();
+        x.fill();
+      }
+  }
+  /* how far every point of the paint is from the metal or the end of its panel */
+  function edgesOf(M, det) {
+    const key = det ? 'edgeA' : 'edgeB';
+    if (M[key]) return M[key];
+    const N = 512,
+      lab = new Uint8Array(N * N),
+      c = mk(N),
+      x = c.getContext('2d', { willReadFrequently: true });
+    M.PARTS.forEach((p, i) => {
+      const m = (p.mask ??= triMask(p));
+      x.clearRect(0, 0, N, N);
+      x.drawImage(m.c, m.x0 * 2, m.y0 * 2, m.w * 2, m.h * 2);
+      const a = x.getImageData(0, 0, N, N).data;
+      for (let k = 0; k < lab.length; k++) if (a[k * 4 + 3] > 127 && !lab[k]) lab[k] = (i % 254) + 1;
+    });
+    if (det) {
+      x.clearRect(0, 0, N, N);
+      x.drawImage(M.det, 0, 0, N, N);
+      const a = x.getImageData(0, 0, N, N).data;
+      for (let k = 0; k < lab.length; k++) if (a[k * 4 + 3] > 150) lab[k] = 0;
+    }
+    const d = new Float32Array(N * N);
+    for (let k = 0; k < d.length; k++) {
+      const X = k % N;
+      d[k] =
+        !lab[k] ||
+        (X && lab[k - 1] !== lab[k]) ||
+        (X < N - 1 && lab[k + 1] !== lab[k]) ||
+        (k >= N && lab[k - N] !== lab[k]) ||
+        (k < N * (N - 1) && lab[k + N] !== lab[k])
+          ? 0
+          : 1e4;
+    }
+    const see = (k, q, w) => {
+      if (q >= 0 && q < d.length && d[q] + w < d[k]) d[k] = d[q] + w;
+    };
+    for (let k = 0; k < d.length; k++) {
+      see(k, k - 1, 1);
+      see(k, k - N, 1);
+      see(k, k - N - 1, 1.41);
+      see(k, k - N + 1, 1.41);
+    }
+    for (let k = d.length - 1; k >= 0; k--) {
+      see(k, k + 1, 1);
+      see(k, k + N, 1);
+      see(k, k + N + 1, 1.41);
+      see(k, k + N - 1, 1.41);
+    }
+    const most = new Float32Array(N * N),
+      seen = new Uint8Array(N * N);
+    for (let s = 0; s < d.length; s++) {
+      if (seen[s] || !lab[s]) continue;
+      const l = [s];
+      seen[s] = 1;
+      let m = 0;
+      for (let i = 0; i < l.length; i++) {
+        const k = l[i],
+          X = k % N;
+        if (d[k] > m) m = d[k];
+        for (const q of [X ? k - 1 : -1, X < N - 1 ? k + 1 : -1, k - N, k + N])
+          if (q >= 0 && q < d.length && !seen[q] && lab[q] === lab[s]) {
+            seen[q] = 1;
+            l.push(q);
+          }
+      }
+      for (const k of l) most[k] = m;
+    }
+    return (M[key] = { N, d, most, lab });
+  }
+  function wearMine(p, M) {
+    // the finished texture of a turret or a hull with this paint
+    const S = live ? 512 : 1024,
+      c = mk(S),
+      x = c.getContext('2d', { willReadFrequently: true }),
+      tile = TX[p.id]?.pic ?? tileOfMine(p),
+      k = S / 256,
+      fit = p.fit.on;
+    x.imageSmoothingQuality = 'high';
+    x.scale(k, k);
+    const pat = x.createPattern(tile, 'repeat');
+    pat.setTransform(placeMine(p, tile));
+    x.fillStyle = pat;
+    x.fillRect(0, 0, 256, 256);
+    if (p.lie === 'wrap') drape(x, p, tile, M);
+    const w = p.fr.on ? p.fr.w : 0,
+      wear = fit ? p.fit.wear / 100 : 0;
+    if (w || wear) {
+      const E2 = edgesOf(M, p.me.m !== 'none'),
+        { N, d, most } = E2,
+        z = N / S,
+        tc = mk(S),
+        tx = tc.getContext('2d', { willReadFrequently: true });
+      spread(tx, p.fr.m, S, S * 0.3);
+      const I = x.getImageData(0, 0, S, S),
+        a = I.data,
+        t = tx.getImageData(0, 0, S, S).data,
+        R = evenNoise('wear', 7, 6),
+        up = p.fr.up / 100;
+      const at = (X, Y) => {
+        X = clamp(X, 0, N - 1.001);
+        Y = clamp(Y, 0, N - 1.001);
+        const i = X | 0,
+          j = Y | 0,
+          f = X - i,
+          g = Y - j,
+          q = j * N + i;
+        return (d[q] * (1 - f) + d[q + 1] * f) * (1 - g) + (d[q + N] * (1 - f) + d[q + N + 1] * f) * g;
+      };
+      for (let Y = 0, i = 0; Y < S; Y++)
+        for (let X = 0; X < S; X++, i += 4) {
+          const u = (X + 0.5) * z - 0.5,
+            v = (Y + 0.5) * z - 0.5,
+            q = clamp(Math.round(v), 0, N - 1) * N + clamp(Math.round(u), 0, N - 1),
+            D = at(u, v),
+            big = most[q] > 3,
+            fw = Math.min(w, most[q] * 0.36);
+          let b = 0,
+            mix = 0;
+          if (w && ((big && D < fw) || !most[q])) {
+            if (!most[q]) b = 0.8;
+            else {
+              const gx = at(u + 1, v) - at(u - 1, v),
+                gy = at(u, v + 1) - at(u, v - 1),
+                l = Math.hypot(gx, gy) || 1,
+                f = D / fw,
+                s = f < 0.34 ? -1 : f > 0.7 ? 1 : 0;
+              b = 1.08 + (up * 0.62 * s * (gx * -0.5 + gy * -0.86)) / l;
+              if (D < 0.9) b *= 0.55;
+              else if (D > fw - 0.8) b *= 1 - 0.45 * up;
+            }
+            mix = 1;
+          } else {
+            const e = w && big ? D - fw : D;
+            if (w && big && e < 4.5) {
+              const s = 1 - (1 - e / 4.5) * 0.55 * up;
+              a[i] *= s;
+              a[i + 1] *= s;
+              a[i + 2] *= s;
+            }
+            if (wear && most[q]) {
+              const n =
+                  R[(((Y * z) | 0) % 512) * 512 + (((X * z) | 0) % 512)] + Math.exp(-Math.max(0, e) / 9) * 0.3 * Math.min(1, wear * 2.5),
+                lim = 1.06 - wear * 0.72;
+              if (n > lim) {
+                mix = Math.min(1, (n - lim) * 22);
+                b = 0.86;
+              } else if (n > lim - 0.025) {
+                a[i] *= 0.72;
+                a[i + 1] *= 0.72;
+                a[i + 2] *= 0.72;
+              }
+            }
+          }
+          if (mix) for (let j = 0; j < 3; j++) a[i + j] += (t[i + j] * b - a[i + j]) * mix;
+        }
+      x.putImageData(I, 0, 0);
+      if (w && p.fr.riv) {
+        const r = (w * 0.36 * p.fr.rz) / 100,
+          want = Math.max(w * 0.5, r + 0.8),
+          gap = p.fr.rd,
+          got = [],
+          cell = new Map(),
+          one = mk(1),
+          o = one.getContext('2d', { willReadFrequently: true });
+        o.drawImage(matOf(p.fr.m), 0, 0, 1, 1);
+        const col = hex([...o.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => Math.min(255, v * 1.18 + 12)));
+        for (let q = 0; q < d.length; q++) {
+          if (most[q] <= Math.max(w * 2.4, want + r) || Math.abs(d[q] - want) > 0.55) continue;
+          const X = q % N,
+            Y = (q / N) | 0,
+            cx = (X / gap) | 0,
+            cy = (Y / gap) | 0;
+          let ok = true;
+          for (let i = -1; i < 2 && ok; i++)
+            for (let j = -1; j < 2 && ok; j++)
+              for (const g of cell.get((cy + j) * 99 + cx + i) ?? [])
+                if (Math.hypot(g[0] - X, g[1] - Y) < gap) {
+                  ok = false;
+                  break;
+                }
+          if (!ok) continue;
+          const id = cy * 99 + cx;
+          if (!cell.has(id)) cell.set(id, []);
+          cell.get(id).push([X, Y]);
+          got.push([X, Y]);
+        }
+        for (const [X, Y] of got) {
+          x.fillStyle = '#0006';
+          x.beginPath();
+          x.arc(X / 2 + r * 0.12, Y / 2 + r * 0.16, r * 0.62, 0, 7);
+          x.fill();
+          stud(x, X / 2, Y / 2, r / 2, col);
+        }
+      }
+    }
+    if (fit && p.fit.sh) shadeOf(x, M.lm, p.fit.sh / 100);
+    if (fit && p.fit.grain) {
+      const g = x.createPattern(fxMap('grain'), 'repeat');
+      g.setTransform(new DOMMatrix().scale(0.16));
+      x.globalAlpha = p.fit.grain / 130;
+      x.fillStyle = g;
+      x.fillRect(0, 0, 256, 256);
+      x.globalAlpha = 1;
+    }
+    if (p.me.m !== 'none') x.drawImage(M.det, 0, 0, 256, 256);
+    if (p.me.m === 'new') {
+      const n = mk(S),
+        y = n.getContext('2d');
+      spread(y, p.me.m2, S, S * 0.34);
+      y.globalCompositeOperation = 'hard-light';
+      y.drawImage((M.dgrey ??= greyOf(M.det)), 0, 0, S, S);
+      y.globalCompositeOperation = 'destination-in';
+      y.drawImage(M.det, 0, 0, S, S);
+      x.globalAlpha = p.me.k / 100;
+      x.drawImage(n, 0, 0, 256, 256);
+      x.globalAlpha = 1;
+    }
+    return c;
+  }
+  /* the picture of the paint in the garage: a metal plate, a can and a brush */
+  function garageCard(p, W = 1312) {
+    const k = W / 164,
+      H = Math.round(105 * k),
+      c = mk(W, H),
+      x = c.getContext('2d'),
+      q = p.card,
+      tile = TX[p.id]?.pic ?? tileOfMine(p),
+      R = rngOf('card');
+    x.imageSmoothingQuality = 'high';
+    if (q.bg !== 'none') {
+      x.fillStyle = q.bg === 'light' ? '#e9ecea' : '#15191a';
+      x.fillRect(0, 0, W, H);
+    }
+    x.scale(k, k);
+    const [px, py, pw, ph] = [16, 5, 132, 79],
+      rough = (i, j) => {
+        const o = new Path2D(),
+          l = [];
+        for (let a = 0; a < pw - 2 * i; a += 1.6) l.push([px + i + a, py + i + R() * j]);
+        for (let a = 0; a < ph - 2 * i; a += 1.6) l.push([px + pw - i - R() * j, py + i + a]);
+        for (let a = pw - 2 * i; a > 0; a -= 1.6) l.push([px + i + a, py + ph - i - R() * j]);
+        for (let a = ph - 2 * i; a > 0; a -= 1.6) l.push([px + i + R() * j, py + i + a]);
+        l.forEach((z) => o.lineTo(...z));
+        o.closePath();
+        return o;
+      },
+      edge = rough(0, 0.9);
+    const cover = (y, X, Y, w, h) => {
+      const s = Math.max(w / tile.width, h / tile.height),
+        t = y.createPattern(tile, 'repeat');
+      t.setTransform(
+        new DOMMatrix()
+          .translate(X + w / 2, Y + h / 2)
+          .rotate(p.rot)
+          .scale(s * (p.mir ? 1.6 : 1))
+          .translate(-tile.width / 2, -tile.height / 2),
+      );
+      return t;
+    };
+    x.save();
+    x.shadowColor = '#0008';
+    x.shadowBlur = 2.4 * k;
+    x.shadowOffsetY = 1.3 * k;
+    x.fillStyle = '#555';
+    x.fill(edge);
+    x.restore();
+    x.save();
+    x.clip(edge);
+    {
+      const m = matOf(q.m),
+        t = x.createPattern(m, 'repeat');
+      t.setTransform(new DOMMatrix().translate(px, py).scale((66 * q.m.sc) / 100 / Math.min(m.width, m.height)));
+      x.fillStyle = t;
+      x.fillRect(px, py, pw, ph);
+    }
+    if (q.cover) {
+      const o = mk(W, H),
+        y = o.getContext('2d', { willReadFrequently: true });
+      y.scale(k, k);
+      y.fillStyle = cover(y, px, py, pw, ph);
+      y.fill(rough(q.edge, q.edge ? 1 : 0));
+      if (q.cover < 100) {
+        const I = y.getImageData(0, 0, W, H),
+          a = evenNoise('patch', 3, 7),
+          b = evenNoise('chips', 24, 4),
+          lim = q.cover / 100,
+          z = 512 / W;
+        for (let i = 0; i < W * H; i++) {
+          if (!I.data[i * 4 + 3]) continue;
+          const n = (((((i / W) | 0) * z * 1.6) | 0) % 512) * 512 + ((((i % W) * z * 1.6) | 0) % 512),
+            v = a[n] * 0.72 + b[n] * 0.28;
+          I.data[i * 4 + 3] *= clamp((lim * 1.02 - v) * 16 + 0.5, 0, 1);
+        }
+        y.putImageData(I, 0, 0);
+      }
+      x.save();
+      x.shadowColor = '#0009';
+      x.shadowBlur = 0.5 * k;
+      x.shadowOffsetY = 0.25 * k;
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      x.drawImage(o, 0, 0);
+      x.restore();
+    }
+    {
+      const g = x.createLinearGradient(px, py, px + pw * 0.7, py + ph);
+      g.addColorStop(0, '#fff4');
+      g.addColorStop(0.45, '#fff0');
+      g.addColorStop(1, '#0007');
+      x.fillStyle = g;
+      x.fillRect(px, py, pw, ph);
+    }
+    x.lineWidth = 1.5;
+    x.strokeStyle = '#0008';
+    x.stroke(edge);
+    x.restore();
+    x.lineWidth = 0.35;
+    x.strokeStyle = '#000a';
+    x.stroke(edge);
+    if (q.riv) {
+      const o = mk(1),
+        y = o.getContext('2d', { willReadFrequently: true });
+      y.drawImage(matOf(q.m), 0, 0, 1, 1);
+      const col = hex([...y.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v * 0.82));
+      for (let j = 0; j < 3; j++)
+        for (let i = 0; i < 5; i++) {
+          x.fillStyle = '#0007';
+          x.beginPath();
+          x.arc(22.4 + i * 30, 11.9 + j * 33.4, 3.9, 0, 7);
+          x.fill();
+          stud(x, 22 + i * 30, 11.3 + j * 33.4, 3.1, col);
+        }
+    }
+    if (q.brush) {
+      const BW = 12.5,
+        tip = mk(W, H),
+        y = tip.getContext('2d');
+      y.scale(k, k);
+      const put = (z) => {
+        z.translate(103, 51);
+        z.rotate(0.53);
+      };
+      y.fillStyle = cover(y, 100, 4, 44, 44);
+      y.save();
+      put(y);
+      y.beginPath();
+      y.moveTo(-BW + 0.5, -14);
+      for (let a = -BW + 0.5; a <= BW; a += 0.55) y.lineTo(a, -17 - R() * 9 + Math.abs(a) * 0.25);
+      y.lineTo(BW, -36);
+      for (let a = BW; a >= -BW; a -= 1) y.lineTo(a, -41.5 + (a / BW) ** 2 * 2 - R() * 1.6);
+      y.closePath();
+      y.fill();
+      const lg = y.createLinearGradient(-BW, 0, BW, 0);
+      lg.addColorStop(0, '#0005');
+      lg.addColorStop(0.3, '#fff5');
+      lg.addColorStop(0.6, '#0000');
+      lg.addColorStop(1, '#0006');
+      y.globalCompositeOperation = 'source-atop';
+      y.fillStyle = lg;
+      y.fillRect(-BW, -46, 2 * BW, 40);
+      y.lineWidth = 0.22;
+      for (let i = 0; i < 90; i++) {
+        const a = (R() * 2 - 1) * BW,
+          b = -40 + R() * 16;
+        y.strokeStyle = R() > 0.5 ? '#fff4' : '#0003';
+        y.beginPath();
+        y.moveTo(a, b);
+        y.lineTo(a * 0.98, b + 5 + R() * 7);
+        y.stroke();
+      }
+      y.restore();
+      x.save();
+      put(x);
+      x.shadowColor = '#000a';
+      x.shadowBlur = 2.6 * k;
+      x.shadowOffsetX = 1.4 * k;
+      x.shadowOffsetY = 1.6 * k;
+      const wood = new Path2D(
+          'M-12 3C-12 8 -5 8.500 -3.700 15C-3 20 -4.600 27 -4.300 35C-4 42 -3 45.500 0 45.500C3 45.500 4 42 4.300 35C4.600 27 3 20 3.700 15C5 8.500 12 8 12 3Z',
+        ),
+        g = x.createLinearGradient(-9, 0, 9, 0);
+      g.addColorStop(0, dark(q.wood, 0.55));
+      g.addColorStop(0.38, light(q.wood, 0.28));
+      g.addColorStop(0.55, q.wood);
+      g.addColorStop(1, dark(q.wood, 0.6));
+      x.fillStyle = g;
+      x.fill(wood);
+      x.shadowColor = 'transparent';
+      x.save();
+      x.clip(wood);
+      x.lineWidth = 0.3;
+      for (let i = 0; i < 16; i++) {
+        const a = -8 + i;
+        x.strokeStyle = '#0002';
+        x.beginPath();
+        x.moveTo(a, 2);
+        x.bezierCurveTo(a * 0.4, 14, a * 0.6, 30, a * 0.45, 46);
+        x.stroke();
+      }
+      x.restore();
+      x.fillStyle = '#0c0a08';
+      x.beginPath();
+      x.arc(0, 40.5, 1.5, 0, 7);
+      x.fill();
+      const br = x.createLinearGradient(0, -8, 0, -34);
+      br.addColorStop(0, '#4a2a14');
+      br.addColorStop(0.5, '#a87346');
+      br.addColorStop(1, '#e2c39a');
+      x.fillStyle = br;
+      x.fillRect(-BW + 0.4, -34, 2 * BW - 0.8, 28);
+      x.lineWidth = 0.25;
+      for (let i = 0; i < 130; i++) {
+        const a = (R() * 2 - 1) * (BW - 0.6);
+        x.strokeStyle = R() > 0.5 ? '#2a140866' : '#ffe2b84d';
+        x.beginPath();
+        x.moveTo(a, -9);
+        x.lineTo(a + R() - 0.5, -20 - R() * 14);
+        x.stroke();
+      }
+      const f = x.createLinearGradient(-BW, 0, BW, 0);
+      for (const [o, v] of [
+        [0, '#4d4644'],
+        [0.12, '#c9c0bd'],
+        [0.3, '#8d8481'],
+        [0.52, '#f1ebe8'],
+        [0.7, '#a59c99'],
+        [0.9, '#6d6461'],
+        [1, '#3a3432'],
+      ])
+        f.addColorStop(o, v);
+      x.fillStyle = f;
+      x.fillRect(-BW, -9, 2 * BW, 13);
+      x.fillStyle = '#0006';
+      for (const a of [-7.4, 1.8]) x.fillRect(-BW, a, 2 * BW, 0.5);
+      x.fillStyle = '#fff8';
+      for (const a of [-6.9, 2.3]) x.fillRect(-BW, a, 2 * BW, 0.4);
+      x.fillStyle = '#0005';
+      for (const a of [-8, 0, 8]) {
+        x.beginPath();
+        x.arc(a, -2.5, 0.8, 0, 7);
+        x.fill();
+      }
+      x.restore();
+      x.save();
+      x.setTransform(1, 0, 0, 1, 0, 0);
+      x.drawImage(tip, 0, 0);
+      x.restore();
+    }
+    if (q.can !== 'none') {
+      const [L, r, T1, B1, ry] = [31, 72, 49, 91, 3.8],
+        m = (L + r) / 2,
+        hw = (r - L) / 2,
+        body = new Path2D(),
+        g = x.createLinearGradient(L, 0, r, 0);
+      body.moveTo(L, T1);
+      body.lineTo(L, B1);
+      body.ellipse(m, B1, hw, ry, 0, Math.PI, 0, true);
+      body.lineTo(r, T1);
+      body.closePath();
+      for (const [o, v] of [
+        [0, '#171717'],
+        [0.07, '#6d6d6d'],
+        [0.14, '#3a3a3a'],
+        [0.28, '#8f8f8f'],
+        [0.42, '#f4f4f4'],
+        [0.5, '#ffffff'],
+        [0.58, '#a5a5a5'],
+        [0.72, '#565656'],
+        [0.84, '#b9b9b9'],
+        [0.93, '#4a4a4a'],
+        [1, '#121212'],
+      ])
+        g.addColorStop(o, v);
+      x.save();
+      x.shadowColor = '#000b';
+      x.shadowBlur = 3 * k;
+      x.shadowOffsetX = 0.6 * k;
+      x.shadowOffsetY = 1.4 * k;
+      x.fillStyle = g;
+      x.fill(body);
+      x.restore();
+      x.save();
+      x.clip(body);
+      const ring = (a, col, w) => {
+        x.lineWidth = w;
+        x.strokeStyle = col;
+        x.beginPath();
+        x.ellipse(m, a, hw, ry, 0, 0, Math.PI);
+        x.stroke();
+      };
+      if (q.can === 'label') {
+        x.save();
+        x.beginPath();
+        x.moveTo(L, 57);
+        x.ellipse(m, 57, hw, ry, 0, Math.PI, 0, true);
+        x.lineTo(r, 85);
+        x.ellipse(m, 85, hw, ry, 0, 0, Math.PI);
+        x.closePath();
+        x.clip();
+        for (let a = 0; a < 82; a++) {
+          const u = -1 + a / 41,
+            s = (Math.asin(clamp(u, -1, 1)) / Math.PI) * 2,
+            dy = Math.sqrt(1 - u * u) * ry;
+          x.save();
+          x.beginPath();
+          x.rect(m + u * hw - 0.05, 50, 0.62, 48);
+          x.clip();
+          x.translate(m + u * hw - (m + s * hw * 1.2), dy - ry);
+          x.fillStyle = cover(x, L - 4, 58, 49, 33);
+          x.fillRect(0, 40, 164, 70);
+          x.restore();
+        }
+        x.globalAlpha = 0.62;
+        x.globalCompositeOperation = 'hard-light';
+        x.fillStyle = g;
+        x.fillRect(L, 50, r - L, 50);
+        x.restore();
+        ring(57, '#0009', 0.6);
+        ring(85, '#0009', 0.6);
+      } else
+        for (let a = 57.5; a < 86; a += 2) {
+          ring(a, '#0008', 0.75);
+          ring(a + 0.8, '#fff6', 0.5);
+        }
+      x.restore();
+      x.fillStyle = g;
+      x.beginPath();
+      x.ellipse(m, T1, hw + 0.7, ry + 0.5, 0, 0, 7);
+      x.fill();
+      x.strokeStyle = '#0009';
+      x.lineWidth = 0.4;
+      x.stroke();
+      const lid = x.createLinearGradient(L, T1 - 3, r, T1 + 3);
+      lid.addColorStop(0, '#2b2b2b');
+      lid.addColorStop(0.5, '#a8a8a8');
+      lid.addColorStop(1, '#3a3a3a');
+      x.fillStyle = lid;
+      x.beginPath();
+      x.ellipse(m, T1 + 0.1, hw - 2, ry - 0.9, 0, 0, 7);
+      x.fill();
+      x.strokeStyle = '#0007';
+      x.stroke();
+      x.fillStyle = '#0a0a0a99';
+      x.beginPath();
+      x.ellipse(m, T1 + 0.4, hw - 5.5, ry - 2, 0, 0, 7);
+      x.fill();
+      x.lineWidth = 1;
+      x.strokeStyle = g;
+      x.beginPath();
+      x.ellipse(m, B1 - 0.2, hw + 0.2, ry, 0, 0.05, Math.PI - 0.05);
+      x.stroke();
+    }
+    return c;
+  }
+  /* the library: names, saving and opening */
+  let mineRev = 0;
+  function putMine(p, id) {
+    p.id = id;
+    const t = (TX[id] ??= { id, group: 'My paints', img: id, c: ['#ffffff', '#ffffff', '#ffffff', '#ffffff'] });
+    t.name = p.name || 'My new paint';
+    t.my = p;
+    t.rev = ++mineRev;
+    t.pic = tileOfMine(p);
+    t.px = t.pic.width;
+    t.py = t.pic.height;
+    if (id !== DRAFT) {
+      const c = mk(480, 304),
+        x = c.getContext('2d'),
+        k = Math.max(480 / t.px, 304 / t.py);
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(t.pic, 240 - (t.px * k) / 2, 152 - (t.py * k) / 2, t.px * k, t.py * k);
+      GF[id] = c.toDataURL('image/jpeg', 0.9);
+      delete gPics[id];
+    }
+    return t;
+  }
+  function shelve() {
+    for (let i = TEX2.length - 1; i >= 0; i--) if (isMine(TEX2[i].id)) TEX2.splice(i, 1);
+    TEX2.push(...MKS.list.map((p) => TX[p.id]));
+    if (E('pnKind').options.length > 1) {
+      const k = E('pnKind').value;
+      E('pnKind').replaceChildren(new Option('All kinds', ''), ...allPaints().map(([g]) => new Option(g, g)));
+      E('pnKind').value = [...E('pnKind').options].some((o) => o.value === k) ? k : '';
+    }
+    E('pnList').replaceChildren();
+  }
+  const wearQuiet = (id) => {
+    garage.paint = id;
+    if (M.tank && B0.paint !== id) {
+      B0.paint = id;
+      gWas = JSON.stringify(B0);
+    }
+    wearNow();
+    paint3();
+  };
+  function draftOn() {
+    return MKS?.open && MKS.draft && page === 'paints';
+  }
+  const newMineName = () => {
+    let i = 1;
+    const n = () => `${tr('My paint')} ${i}`;
+    while (MKS.list.some((p) => p.name === n())) i++;
+    return n();
+  };
+  let mU = [],
+    mR = [],
+    mWas = '',
+    mTimer = 0;
+  const mSnap = () => {
+      clearTimeout(mTimer);
+      mTimer = 0;
+      if (!MKS.draft) return;
+      const n = JSON.stringify(MKS.draft);
+      if (n === mWas) return;
+      mU.push(mWas);
+      if (mU.length > 80) mU.shift();
+      mR = [];
+      mWas = n;
+      barMine();
+      studio.keep();
+    },
+    barMine = () => {
+      if (!draftOn()) return;
+      E('gUndo').disabled = !mU.length && !mTimer;
+      E('gRedo').disabled = !mR.length;
+    };
+  function backMine(a, b) {
+    mSnap();
+    if (!a.length) return;
+    b.push(mWas);
+    mWas = a.pop();
+    MKS.draft = JSON.parse(mWas);
+    touchMine(true);
+    clearTimeout(mTimer);
+    mTimer = 0;
+    drawMaker();
+    barMine();
+    studio.keep();
+  }
+  function touchMine(quiet) {
+    putMine(MKS.draft, DRAFT);
+    paint3();
+    cardSoon();
+    if (!quiet) {
+      clearTimeout(mTimer);
+      mTimer = setTimeout(() => {
+        if (live) {
+          live = false;
+          touchMine(true);
+        }
+        mSnap();
+      }, 350);
+    }
+  }
+  const mSet = (f, ui = true) => {
+    live = false;
+    f(MKS.draft);
+    touchMine(true);
+    mSnap();
+    if (ui) drawMaker();
+  };
+  async function openMaker(from, id = null, tab = 'paint') {
+    // from: a paint to start with, id: the saved paint it replaces
+    const p = tidyMine(copy(from ?? { ...MY0(), name: '' }));
+    await ready(usedIn(JSON.stringify(p)));
+    if (!MKS.open) MKS.from = isMine(garage.paint) && garage.paint === DRAFT ? 'g-green' : garage.paint;
+    Object.assign(MKS, { draft: p, open: true, id, tab, layer: null });
+    mU = [];
+    mR = [];
+    putMine(p, DRAFT);
+    mWas = JSON.stringify(p);
+    wearQuiet(DRAFT);
+    drawMaker();
+    gUI();
+    E('mk').scrollTop = 0;
+    studio.keep();
+  }
+  function closeMaker(wear) {
+    clearTimeout(mTimer);
+    mTimer = 0;
+    Object.assign(MKS, { open: false, draft: null, id: null });
+    shelve();
+    wearQuiet(wear ?? (TX[MKS.from] ? MKS.from : 'g-green'));
+    drawMaker();
+    bar();
+    studio.keep();
+  }
+  function saveMine() {
+    live = false;
+    mSnap();
+    const p = copy(MKS.draft);
+    p.name = p.name.trim() || newMineName();
+    const same = MKS.list.find((q) => q.name.toLowerCase() === p.name.toLowerCase() && q.id !== MKS.id);
+    if (same) {
+      let i = 2;
+      while (MKS.list.some((q) => q.name.toLowerCase() === `${p.name} ${i}`.toLowerCase())) i++;
+      p.name = `${p.name} ${i}`;
+    }
+    const id = MKS.id ?? 'my-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      i = MKS.list.findIndex((q) => q.id === id);
+    p.id = id;
+    putMine(p, id);
+    if (i < 0) MKS.list.unshift(p);
+    else MKS.list[i] = p;
+    closeMaker(id);
+    E('pn').scrollTop = 0;
+    E('pnMsg').textContent = same
+      ? `Saved as “${p.name}”, because that name was taken.`
+      : `Saved “${p.name}”. You find it under My paints.`;
+  }
+  function dropMine(id) {
+    MKS.list = MKS.list.filter((p) => p.id !== id);
+    shelve();
+    if (garage.paint === id) wearQuiet('g-green');
+    else wearNow();
+    studio.keep();
+    E('pnMsg').textContent = 'Paint deleted.';
+  }
+  const plainName = (t) =>
+    tr(t)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\w (),'&-]+/g, ' ')
+      .trim() || 'my-paint';
+  const packMine = (p) => {
+    const { id, ...o } = p,
+      j = JSON.stringify(o);
+    return {
+      app: 'event-box-paint',
+      v: 1,
+      paint: o,
+      pics: Object.fromEntries(
+        Object.entries(PIX)
+          .filter(([k]) => j.includes(`"${k}"`))
+          .map(([k, c]) => [k, c.toDataURL('image/webp', 0.93)]),
+      ),
+    };
+  };
+  async function readMine(f) {
+    try {
+      const d = JSON.parse(await f.text());
+      if (d?.app !== 'event-box-paint') throw 0;
+      let j = JSON.stringify(d.paint);
+      for (const [k, u] of Object.entries(d.pics ?? {})) {
+        if (!/^data:image\/(png|jpeg|webp);/.test(u) || !/^[\w-]+$/.test(k)) throw 0;
+        j = j.replaceAll(`"${k}"`, `"${await keepPic(u)}"`);
+      }
+      await openMaker(JSON.parse(j));
+      mkSay('Paint opened. Give it a name and save it.');
+    } catch (e) {
+      console.warn(e);
+      (MKS.open
+        ? mkSay
+        : (t) => {
+            E('pnMsg').textContent = t;
+          })('That file is not a paint from this page.');
+    }
+  }
+  /* the panel */
+  const mkSay = (t) => {
+    const m = E('mkMsg');
+    if (m) m.textContent = t;
+  };
+  let cardTimer = 0;
+  const cardSoon = () => {
+    clearTimeout(cardTimer);
+    const c = E('mkCard');
+    if (c && MKS.draft)
+      cardTimer = setTimeout(
+        () => {
+          if (!MKS.draft || !c.isConnected) return;
+          const n = garageCard(MKS.draft, 656);
+          c.width = n.width;
+          c.height = n.height;
+          c.getContext('2d').drawImage(n, 0, 0);
+        },
+        live ? 120 : 20,
+      );
+  };
+  function drawMaker() {
+    const box = E('mk'),
+      on = MKS.open && !!MKS.draft;
+    E('pn').classList.toggle('make', on);
+    box.hidden = !on;
+    if (!on) {
+      box.replaceChildren();
+      return wearNow();
+    }
+    const p = MKS.draft,
+      act = document.activeElement,
+      key = box.contains(act) ? act.ariaLabel || act.textContent : null,
+      y = E('pn').scrollTop;
+    const s = (n, o, k, a, b, u = '', st = 1) => {
+      const out = el('output', { textContent: o[k] + u }),
+        i = el('input', {
+          type: 'range',
+          min: a,
+          max: b,
+          step: st,
+          value: o[k],
+          ariaLabel: n,
+          oninput: () => {
+            live = true;
+            o[k] = +i.value;
+            out.textContent = i.value + u;
+            touchMine();
+          },
+          onchange: () => {
+            live = false;
+            touchMine(true);
+            mSnap();
+          },
+        });
+      return row(n, i, out);
+    };
+    const color = (n, o, k) =>
+        el('input', {
+          type: 'color',
+          value: o[k],
+          ariaLabel: n,
+          title: n,
+          oninput: (e) => {
+            live = true;
+            o[k] = e.target.value;
+            touchMine();
+          },
+          onchange: () => {
+            live = false;
+            touchMine(true);
+            mSnap();
+          },
+        }),
+      check = (n, o, k) =>
+        el(
+          'label',
+          { className: 'check' },
+          el('input', {
+            type: 'checkbox',
+            checked: o[k],
+            ariaLabel: n,
+            onchange: (e) =>
+              mSet(() => {
+                o[k] = e.target.checked;
+              }),
+          }),
+          n,
+        ),
+      pick = (o, now, f) => segs(o, now, (v) => mSet(() => f(v)));
+    const material = (m, title) => {
+      const set = async (t) => {
+        await ready([t]);
+        mSet(() => {
+          m.t = t;
+        });
+      };
+      return [
+        el(
+          'div',
+          { className: 'pick mats', role: 'group', ariaLabel: title },
+          ...Object.entries(MATS)
+            .filter(([t]) => t === 'plate' || TX[t])
+            .map(([t, n]) => {
+              const c = mk(120, 76),
+                x = c.getContext('2d'),
+                i = matOf({ ...mat0(), t }),
+                q = x.createPattern(i, 'repeat');
+              q.setTransform(new DOMMatrix().scale(150 / i.width));
+              x.fillStyle = q;
+              x.fillRect(0, 0, 120, 76);
+              const b = btn(n, () => set(t));
+              b.prepend(c);
+              b.setAttribute('aria-pressed', m.t === t);
+              return b;
+            }),
+        ),
+        btns(
+          btn(m.t === 'img' ? 'Change the picture' : 'Use my own picture', () =>
+            askPic(async (f) => {
+              const id = await keepPic(f);
+              mSet(() => {
+                m.t = 'img';
+                m.img = id;
+              });
+            }),
+          ),
+        ),
+        el(
+          'details',
+          {
+            open: MKS.more === title,
+            ontoggle: (e) => {
+              if (e.target.open) {
+                if (MKS.more !== title) {
+                  MKS.more = title;
+                  drawMaker();
+                }
+              } else if (MKS.more === title) MKS.more = '';
+            },
+          },
+          el('summary', { textContent: 'All other textures' }),
+          ...(MKS.more === title ? shelfOf(m.t, set) : []),
+        ),
+        row('Colour over it', color('Colour over it', m, 'col')),
+        s('Colour strength', m, 'tint', 0, 100, '%'),
+        s('Texture size', m, 'sc', 20, 300, '%'),
+      ];
+    };
+    const l = p.L.find((q) => q.id === MKS.layer),
+      add = (q) =>
+        mSet(() => {
+          q.over = true;
+          p.L.push(q);
+          MKS.layer = q.id;
+        });
+    const T3 = {
+      paint: () => [
+        sec(
+          'What to paint with',
+          segs({ img: 'My picture', col: 'One colour', tex: 'Ready pattern' }, p.base, (v) =>
+            v === 'img' && !PIX[p.img]
+              ? upload()
+              : mSet(() => {
+                  p.base = v;
+                }),
+          ),
+          p.base === 'img'
+            ? btns(btn('Change the picture', upload))
+            : p.base === 'col'
+              ? row('Colour', color('Colour', p, 'col'))
+              : shelfOf(p.tx, async (t) => {
+                  await ready([t]);
+                  mSet(() => {
+                    p.tx = t;
+                  });
+                }),
+        ),
+        sec(
+          'Add to the paint',
+          btns(
+            btn('Text', () => {
+              const t = newLayer('text', { name: 'Text', text: 'TANKI', font: 0, gap: 0, bend: 0, c: '#ffffff', line: 1, h: 15, fh: 15 });
+              fitText(t);
+              add(t);
+            }),
+            btn('Picture', () =>
+              askPic(async (f) => {
+                const id = await keepPic(f),
+                  i = PIX[id],
+                  k = 34 / Math.max(i.width, i.height);
+                add(newLayer('pic', { name: 'Picture', img: id, w: i.width * k, h: i.height * k, cutout: '' }));
+              }),
+            ),
+            ...[
+              ['shape', 'Shapes'],
+              ['icon', 'Icons'],
+            ].map(([k, n]) => {
+              const b = btn(
+                n,
+                () => {
+                  MKS.add = MKS.add === k ? '' : k;
+                  drawMaker();
+                },
+                { className: 'tog' },
+              );
+              b.setAttribute('aria-pressed', MKS.add === k);
+              return b;
+            }),
+          ),
+          MKS.add === 'shape' &&
+            el(
+              'div',
+              { className: 'pick six' },
+              Object.entries(SHAPES).map(([k, [n, f]]) =>
+                el(
+                  'button',
+                  { title: n, ariaLabel: n, onclick: () => add(newLayer('shape', { name: n, sh2: k, c: '#ffffff' })) },
+                  tiny((x) => {
+                    x.fillStyle = '#23513b';
+                    x.fill(f(), 'evenodd');
+                  }),
+                ),
+              ),
+            ),
+          MKS.add === 'icon' &&
+            el(
+              'div',
+              { className: 'pick six' },
+              PICS.map((k) =>
+                el(
+                  'button',
+                  {
+                    title: iconName(k),
+                    ariaLabel: iconName(k),
+                    onclick: () => add(newLayer('icon', { name: iconName(k), ic: k, c: '#ffb400', w: 30, h: 30 })),
+                  },
+                  tiny((x) => ICON[k](x, '#ffb400')),
+                ),
+              ),
+            ),
+          ...[...p.L].reverse().map((q) => {
+            const b = btn(q.k === 'text' ? `“${q.text}”` : q.name, () => {
+                MKS.layer = MKS.layer === q.id ? null : q.id;
+                drawMaker();
+              }),
+              i = p.L.indexOf(q);
+            b.setAttribute('aria-pressed', q === l);
+            return el(
+              'div',
+              { className: 'lay' },
+              b,
+              btn(
+                '↑',
+                () =>
+                  mSet(() => {
+                    [p.L[i], p.L[i + 1]] = [p.L[i + 1], p.L[i]];
+                  }),
+                { ariaLabel: 'Move up', title: 'Move up', disabled: i === p.L.length - 1 },
+              ),
+              btn(
+                '✕',
+                () =>
+                  mSet(() => {
+                    p.L.splice(i, 1);
+                  }),
+                { title: 'Delete', ariaLabel: 'Delete ' + q.name },
+              ),
+            );
+          }),
+          l && [
+            l.k === 'text' &&
+              row(
+                'Text',
+                el('input', {
+                  type: 'text',
+                  maxLength: 24,
+                  value: l.text,
+                  ariaLabel: 'Text',
+                  oninput: (e) => {
+                    const v = e.target.value;
+                    if (!v) return;
+                    l.text = v;
+                    fitText(l);
+                    touchMine();
+                  },
+                }),
+              ),
+            l.k === 'text' &&
+              row(
+                'Font',
+                el(
+                  'select',
+                  {
+                    ariaLabel: 'Font',
+                    onchange: (e) =>
+                      mSet(() => {
+                        l.font = +e.target.value;
+                        fitText(l);
+                      }),
+                  },
+                  FNT.map(([n], i) => new Option(n, i, false, i === l.font)),
+                ),
+              ),
+            l.k !== 'pic' && row('Colour', color('Colour of this layer', l, 'c')),
+            (() => {
+              const o = {
+                get z() {
+                  return Math.round(Math.max(l.w, l.h));
+                },
+                set z(v) {
+                  const k = v / Math.max(l.w, l.h);
+                  l.w *= k;
+                  l.h *= k;
+                },
+              };
+              return s('Size of this layer', o, 'z', 4, 90);
+            })(),
+            s('Turn this layer', l, 'rot', -180, 180, '°'),
+            s('Left / right of this layer', l, 'x', -32, 32),
+            s('Up / down of this layer', l, 'y', -32, 32),
+            s('Strength', l, 'op', 5, 100, '%'),
+          ],
+        ),
+        sec(
+          'How it lies on the tank',
+          pick({ tile: 'Repeats like a game paint', wrap: 'One big picture' }, p.lie, (v) => {
+            p.lie = v;
+          }),
+          s('Size', p, 'sc', 10, 400, '%'),
+          s('Turn', p, 'rot', -180, 180, '°'),
+          s('Left / right', p, 'ox', -100, 100),
+          s('Up / down', p, 'oy', -100, 100),
+          check('Mirror it, so no edges show', p, 'mir'),
+        ),
+        sec('Colours', s('Brightness', p, 'b', -80, 80), s('Colour power', p, 's', 0, 250, '%'), s('Contrast', p, 'c', 40, 200, '%')),
+      ],
+      frame: () => [
+        sec(
+          'Metal frame around the paint',
+          check('Show the metal frame', p.fr, 'on'),
+          p.fr.on && [
+            s('Width', p.fr, 'w', 1, 20, '', 0.5),
+            s('Raised look', p.fr, 'up', 0, 100, '%'),
+            check('Rivets', p.fr, 'riv'),
+            p.fr.riv && [s('Rivet size', p.fr, 'rz', 30, 250, '%'), s('Space between rivets', p.fr, 'rd', 12, 90)],
+          ],
+        ),
+        (p.fr.on || p.fit.on) && sec('What the frame is made of', ...material(p.fr.m, 'Frame material')),
+      ],
+      metal: () => [
+        sec(
+          'Metal parts of the tank',
+          note('These are the grey pieces that every tank has on top of its paint.'),
+          pick({ keep: 'Keep', none: 'Remove', new: 'Replace' }, p.me.m, (v) => {
+            p.me.m = v;
+          }),
+          p.me.m === 'none' && note('Your paint now covers the whole tank.'),
+          p.me.m === 'new' && s('Strength', p.me, 'k', 0, 100, '%'),
+        ),
+        p.me.m === 'new' && sec('Replace them with', ...material(p.me.m2, 'New metal')),
+      ],
+      look: () => [
+        sec(
+          'Fitted look',
+          note('Shadows, panel lines and wear make the paint look like a part of the tank. Turn it off for a clean, flat paint.'),
+          check('Fitted look', p.fit, 'on'),
+          p.fit.on && [
+            s('Shadows and panel lines', p.fit, 'sh', 0, 100, '%'),
+            s('Worn paint', p.fit, 'wear', 0, 100, '%'),
+            s('Rough surface', p.fit, 'grain', 0, 100, '%'),
+          ],
+        ),
+      ],
+      card: () => [
+        sec(
+          'Garage card',
+          note('The small picture of your paint, like the ones in the garage of the game.'),
+          el('canvas', { id: 'mkCard', width: 656, height: 420, role: 'img', ariaLabel: 'Garage card' }),
+          row(
+            'Paint can',
+            el(
+              'select',
+              {
+                ariaLabel: 'Paint can',
+                onchange: (e) =>
+                  mSet(() => {
+                    p.card.can = e.target.value;
+                  }),
+              },
+              [
+                ['metal', 'Metal'],
+                ['label', 'With my paint on it'],
+                ['none', 'Remove'],
+              ].map(([v, n]) => new Option(n, v, false, v === p.card.can)),
+            ),
+          ),
+          check('Brush', p.card, 'brush'),
+          p.card.brush && row('Handle colour', color('Handle colour', p.card, 'wood')),
+          check('Rivets on the plate', p.card, 'riv'),
+          s('Paint on the plate', p.card, 'cover', 0, 100, '%'),
+          s('Metal edge', p.card, 'edge', 0, 14),
+          row(
+            'Background',
+            el(
+              'select',
+              {
+                ariaLabel: 'Background',
+                onchange: (e) =>
+                  mSet(() => {
+                    p.card.bg = e.target.value;
+                  }),
+              },
+              [
+                ['none', 'See-through'],
+                ['light', 'Light'],
+                ['dark', 'Dark'],
+              ].map(([v, n]) => new Option(n, v, false, v === p.card.bg)),
+            ),
+          ),
+          btns(btn('Save this card', () => garageCard(p).toBlob((b) => save(b, plainName(p.name || 'my-paint') + '-card.png')))),
+        ),
+        sec('What the plate is made of', ...material(p.card.m, 'Plate material')),
+      ],
+    };
+    const name = el('input', {
+      type: 'text',
+      id: 'mkName',
+      maxLength: 40,
+      value: p.name,
+      placeholder: newMineName(),
+      ariaLabel: 'Name of the paint',
+      oninput: (e) => {
+        p.name = e.target.value;
+        TX[DRAFT].name = p.name || 'My new paint';
+        wearNow();
+        clearTimeout(mTimer);
+        mTimer = setTimeout(mSnap, 400);
+      },
+      onkeydown: (e) => {
+        if (e.key === 'Enter') saveMine();
+      },
+    });
+    const up =
+      p.base === 'img' && PIX[p.img]
+        ? null
+        : el(
+            'button',
+            { id: 'mkDrop', onclick: upload },
+            el('b', { textContent: 'Upload a picture' }),
+            el('span', { textContent: 'Click, drop it here, or paste with Ctrl+V' }),
+          );
+    box.replaceChildren(
+      el(
+        'div',
+        { id: 'mkTop' },
+        el(
+          'div',
+          { className: 'mkRow' },
+          el('label', { htmlFor: 'mkName', textContent: 'Name' }),
+          name,
+          btn('Save paint', saveMine, { className: 'go' }),
+        ),
+        el(
+          'div',
+          { className: 'mkRow' },
+          btn('Final picture', showFinal),
+          btn('Cancel', () => closeMaker()),
+          el('p', { id: 'mkMsg', role: 'status' }),
+        ),
+        segs({ paint: 'Paint', frame: 'Frame', metal: 'Metal', look: 'Look', card: 'Card' }, MKS.tab, (v) => {
+          MKS.tab = v;
+          drawMaker();
+          E('pn').scrollTop = 0;
+        }),
+      ),
+      ...[MKS.tab === 'paint' && up, ...T3[MKS.tab]().flat(9)].filter(Boolean),
+    );
+    E('pn').scrollTop = y;
+    if (key)
+      [...box.querySelectorAll('button,input,select')].find((q) => (q.ariaLabel || q.textContent) === key)?.focus({ preventScroll: true });
+    cardSoon();
+    barMine();
+  }
+  const useMine = async (u) => {
+      const id = await keepPic(u);
+      if (!MKS.open) await openMaker();
+      mSet((p) => {
+        if (!p.img) p.lie = 'wrap';
+        p.img = id;
+        p.base = 'img';
+      });
+      mkSay('Your picture is on the tank.');
+    },
+    upload = () => askPic(useMine);
+  /* the final picture: tank, name and garage card on a clean background */
+  const FIN = { bg: 'studio', card: true, name: true, back: true };
+  let shotR = null;
+  function tankShot(w, h, yaw, pitch, z) {
+    const o = { ...view3 },
+      m = marks,
+      r = c3.getBoundingClientRect(),
+      max = g3d.getParameter(g3d.MAX_RENDERBUFFER_SIZE);
+    shotR = { width: Math.min(w, max), height: Math.min(h, max), left: 0, top: 0 };
+    Object.assign(view3, { yaw, pitch, z });
+    marks = false;
+    draw3();
+    const c = mk(w, h);
+    c.getContext('2d').drawImage(c3, 0, 0, w, h);
+    shotR = null;
+    Object.assign(view3, o);
+    marks = m;
+    draw3();
+    return c;
+  }
+  const soften = (c, n) => {
+    const a = mk(Math.max(2, (c.width / n) | 0), Math.max(2, (c.height / n) | 0)),
+      x = a.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(c, 0, 0, a.width, a.height);
+    const b = mk(a.width, a.height),
+      y = b.getContext('2d');
+    y.globalAlpha = 1 / 9;
+    y.globalCompositeOperation = 'lighter';
+    for (const i of [-1.5, 0, 1.5]) for (const j of [-1.5, 0, 1.5]) y.drawImage(a, i, j);
+    return b;
+  };
+  function finalPicture(id) {
+    // 1920 x 1080
+    live = false;
+    send3();
+    const W = 1920,
+      H = 1080,
+      c = mk(W, H),
+      x = c.getContext('2d'),
+      p = mineOf(id),
+      B2 = {
+        studio: ['#f3f5f4', '#b9c2be', '#8f9a95', '#17201c'],
+        dark: ['#48525a', '#1b2126', '#0c0f12', '#ffffff'],
+        sunset: ['#ffd9a0', '#c8693f', '#4a2330', '#ffffff'],
+        blue: ['#cfe6fb', '#5b8fc0', '#1c3a5c', '#ffffff'],
+        none: null,
+      }[FIN.bg];
+    x.imageSmoothingQuality = 'high';
+    const ink = B2 ? B2[3] : '#17201c';
+    if (B2) {
+      const g = x.createRadialGradient(W * 0.47, H * 0.42, 60, W * 0.47, H * 0.5, W * 0.68);
+      g.addColorStop(0, B2[0]);
+      g.addColorStop(0.55, B2[1]);
+      g.addColorStop(1, B2[2]);
+      x.fillStyle = g;
+      x.fillRect(0, 0, W, H);
+      const f = x.createLinearGradient(0, H * 0.62, 0, H);
+      f.addColorStop(0, '#0000');
+      f.addColorStop(1, '#0005');
+      x.fillStyle = f;
+      x.fillRect(0, H * 0.62, W, H * 0.38);
+    }
+    const stand = (t, X, Y, w, h) => {
+      const d = t.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, t.width, t.height).data;
+      let a = t.width,
+        b = 0,
+        q = t.height,
+        e = 0;
+      for (let j = 0; j < t.height; j += 3)
+        for (let i = 0; i < t.width; i += 3)
+          if (d[(j * t.width + i) * 4 + 3] > 40) {
+            a = Math.min(a, i);
+            b = Math.max(b, i);
+            q = Math.min(q, j);
+            e = Math.max(e, j);
+          }
+      if (b <= a) return;
+      const k = Math.min(w / (b - a), h / (e - q)),
+        sw = (b - a) * k,
+        sh = (e - q) * k,
+        L = X + (w - sw) / 2,
+        T0 = Y + (h - sh);
+      const s = mk(b - a + 160, e - q + 160),
+        y = s.getContext('2d');
+      y.drawImage(t, 80 - a, 80 - q);
+      y.globalCompositeOperation = 'source-in';
+      y.fillStyle = '#000';
+      y.fillRect(0, 0, s.width, s.height);
+      const o = soften(s, 24);
+      x.globalAlpha = 0.5;
+      x.drawImage(o, L - 80 * k, T0 + sh * 0.3 - 60 * k * 0.7, s.width * k, s.height * k * 0.78);
+      x.globalAlpha = 0.4;
+      x.drawImage(o, L - 80 * k + sw * 0.02, T0 + sh * 0.12 - 80 * k * 0.9, s.width * k, s.height * k * 0.95);
+      x.globalAlpha = 1;
+      x.drawImage(t, a, q, b - a, e - q, L, T0, sw, sh);
+    };
+    const wide = FIN.back || (FIN.card && p);
+    stand(tankShot(2600, 2000, view3.yaw, clamp(view3.pitch, 0.1, 0.9), 1.05), wide ? 70 : 260, 150, wide ? 1180 : 1400, 800);
+    if (FIN.back) stand(tankShot(1700, 1300, view3.yaw + Math.PI, clamp(view3.pitch, 0.25, 0.9), 1.05), 1310, 110, 540, 370);
+    if (FIN.card && p) {
+      const g = garageCard({ ...p, card: { ...p.card, bg: 'none' } }, 1080);
+      x.drawImage(g, 1290, FIN.back ? 610 : 420, 580, (580 * g.height) / g.width);
+    }
+    if (FIN.name) {
+      x.fillStyle = ink;
+      x.textBaseline = 'alphabetic';
+      x.font = '700 84px "Barlow Condensed",sans-serif';
+      const n = TX[id].name === 'My new paint' ? tr('My new paint') : TX[id].name;
+      x.fillText(n, 84, 128, 1150);
+      x.globalAlpha = 0.75;
+      x.font = '500 34px Barlow,sans-serif';
+      x.fillText(`${garage.t} ${GAME.t[garage.t][garage.tv][0]}  +  ${garage.h} ${GAME.h[garage.h][garage.hv][0]}`, 88, 176, 1150);
+      x.globalAlpha = 1;
+    }
+    return c;
+  }
+  function showFinal() {
+    mSnap();
+    let d = E('mkFinal');
+    if (!d) {
+      d = el('dialog', { id: 'mkFinal', ariaLabel: 'Final picture' });
+      document.body.append(d);
+      d.addEventListener('keydown', (e) => e.stopPropagation());
+      d.onclick = (e) => {
+        if (e.target === d) d.close();
+      };
+    }
+    let out = null;
+    const id = garage.paint,
+      view = el('canvas', { width: 1920, height: 1080, role: 'img', ariaLabel: 'Final picture' }),
+      draw = () => {
+        out = finalPicture(id);
+        const x = view.getContext('2d');
+        x.clearRect(0, 0, 1920, 1080);
+        x.drawImage(out, 0, 0);
+      },
+      tk = (n, k) =>
+        el(
+          'label',
+          { className: 'check' },
+          el('input', {
+            type: 'checkbox',
+            checked: FIN[k],
+            onchange: (e) => {
+              FIN[k] = e.target.checked;
+              draw();
+            },
+          }),
+          n,
+        );
+    d.replaceChildren(
+      el('h2', { textContent: 'Final picture' }),
+      view,
+      el(
+        'div',
+        { className: 'finBar' },
+        el(
+          'label',
+          {},
+          'Background ',
+          el(
+            'select',
+            {
+              ariaLabel: 'Background',
+              onchange: (e) => {
+                FIN.bg = e.target.value;
+                draw();
+              },
+            },
+            [
+              ['studio', 'Light studio'],
+              ['dark', 'Dark studio'],
+              ['sunset', 'Sunset'],
+              ['blue', 'Blue sky'],
+              ['none', 'See-through'],
+            ].map(([v, n]) => new Option(n, v, false, v === FIN.bg)),
+          ),
+        ),
+        btn('Turn the tank', () => {
+          view3.yaw += Math.PI / 4;
+          draw();
+        }),
+        tk('Name', 'name'),
+        tk('Back view', 'back'),
+        mineOf(id) && tk('Garage card', 'card'),
+        el('span', { className: 'grow' }),
+        btn('Close', () => d.close()),
+        btn('Save picture', () => out.toBlob((b) => save(b, plainName(TX[id].name) + '.png')), { className: 'go', autofocus: true }),
+      ),
+    );
+    draw();
+    d.showModal();
+  }
+  /* everything of one own paint in one file */
+  async function zipMine(id) {
+    const p = mineOf(id),
+      n = plainName(TX[id].name),
+      png = (c) => blobOf(c, 'image/png').then(bytes),
+      out = [
+        [`${n}/final-picture.png`, await png(finalPicture(id))],
+        [`${n}/garage-card.png`, await png(garageCard(p))],
+        [
+          `${n}/garage-card-small.png`,
+          await png(
+            (() => {
+              const a = garageCard(p, 656),
+                c = mk(164, 105),
+                x = c.getContext('2d');
+              x.imageSmoothingQuality = 'high';
+              x.drawImage(a, 0, 0, 164, 105);
+              return c;
+            })(),
+          ),
+        ],
+        [`${n}/paint.png`, await png(TX[id].pic)],
+        [`${n}/paint-file.json`, new TextEncoder().encode(JSON.stringify(packMine(p)))],
+      ];
+    for (const k of ['t', 'h']) out.push(...(await itemFiles(tankId(k), `${n}/${k === 't' ? 'turret' : 'hull'}/`)));
+    save(zip(out), `${n}.zip`);
+  }
+  function mineBar() {
+    const box = E('pnMine'),
+      id = garage.paint,
+      p = !MKS.open && MKS.list.find((q) => q.id === id);
+    box.hidden = !p;
+    if (!p) {
+      box.of = '';
+      return box.replaceChildren();
+    }
+    if (box.of === id + p.name) return;
+    box.of = id + p.name;
+    let sure = 0;
+    box.replaceChildren(
+      el('b', { textContent: p.name, translate: false }),
+      btn('Edit', () => openMaker(p, id)),
+      btn('Make a copy', () => openMaker({ ...copy(p), name: `${p.name} 2` })),
+      btn('Final picture', showFinal),
+      btn('Save to a file', () => save(new Blob([JSON.stringify(packMine(p))], { type: 'application/json' }), plainName(p.name) + '.json')),
+      btn('Delete', (e) => {
+        if (Date.now() - sure > 4000) {
+          sure = Date.now();
+          e.target.textContent = 'Click again to delete';
+          setTimeout(() => {
+            if (e.target.isConnected) e.target.textContent = 'Delete';
+          }, 4000);
+          return;
+        }
+        dropMine(id);
+      }),
+    );
+  }
+  E('pnMake').onclick = () => openMaker();
+  E('pnOpen').onclick = () => E('mkFile').click();
+  E('mkFile').onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) readMine(f);
+  };
+  const mineFile = (f) =>
+    /\.json$/i.test(f.name)
+      ? readMine(f)
+      : f.type.startsWith('image/')
+        ? picFile(f, async (u) => {
+            try {
+              await useMine(u);
+            } catch (e) {
+              console.warn(e);
+              (MKS.open
+                ? mkSay
+                : (t) => {
+                    E('pnMsg').textContent = t;
+                  })('Could not read that picture.');
+            }
+          })
+        : (E('pnMsg').textContent = 'Use a PNG, JPG or WebP picture.');
+  const mineState = () => ({ list: MKS.list, draft: MKS.draft, open: MKS.open, id: MKS.id, from: MKS.from });
+  async function mineBack(s) {
+    for (const q of Array.isArray(s?.list) ? s.list : [])
+      try {
+        if (!/^my-[a-z0-9]+$/.test(q.id)) continue;
+        await ready(usedIn(JSON.stringify(q)));
+        const p = tidyMine(q);
+        putMine(p, q.id);
+        MKS.list.push(p);
+      } catch (e) {
+        console.warn(e);
+      }
+    if (s?.draft && s.open)
+      try {
+        await ready(usedIn(JSON.stringify(s.draft)));
+        MKS.draft = tidyMine(s.draft);
+        MKS.open = true;
+        MKS.id = MKS.list.some((p) => p.id === s.id) ? s.id : null;
+        MKS.from = TX[s.from] ? s.from : 'g-green';
+        putMine(MKS.draft, DRAFT);
+        mWas = JSON.stringify(MKS.draft);
+      } catch (e) {
+        console.warn(e);
+        MKS.draft = null;
+        MKS.open = false;
+      }
+    shelve();
   }
   /* files: a picture and the files the game uses */
   const solid = (c, bg) => {
@@ -6756,6 +8652,29 @@
           y.drawImage(m.c, 0, 0);
           x.drawImage(t, m.x0 * 4, m.y0 * 4);
         }
+      if (mineOf(B0.paint)) {
+        const n = size || 1024,
+          full = fit(at, n, n),
+          one = (v) => {
+            const o = mk(n),
+              y = o.getContext('2d');
+            y.fillStyle = v;
+            y.fillRect(0, 0, n, n);
+            return o;
+          };
+        return [
+          fileName(),
+          {
+            png: full,
+            jpg: [
+              ['details.jpg', full],
+              ['details_alpha.jpg', one('#fff')],
+              ['lightmap.jpg', one('#808080')],
+              ['paint.jpg', TX[B0.paint].pic],
+            ],
+          },
+        ];
+      } // your own paint is complete with its metal, so the details picture covers everything
       const n = size || M.px,
         q = fit(d, n, n);
       return [
@@ -6818,6 +8737,11 @@
     return openRoom(key === 'gold' ? goldRoom() : `b/${l.id}/0`);
   };
   studio.world = {
+    get maker() {
+      return MKS;
+    },
+    openMaker,
+    paintStamp: () => MKS.list.map((p) => p.id + p.name).join() + (garage.paint === DRAFT),
     boxShape: (key) => shapeOf(hashOf(key)),
     hashOf,
     go,
@@ -6936,7 +8860,7 @@
             .filter(changed)
             .map((k) => [k, KEPT[k] ?? JSON.stringify(roomBox(k))]),
         ),
-        box = goldNow + JSON.stringify(suit) + Object.values(rooms).join(''),
+        box = goldNow + JSON.stringify(suit) + Object.values(rooms).join('') + JSON.stringify(mineState()),
         saved = snap(); // big things go in a store of their own and are written once
       for (const d of Object.values(saved))
         if (d)
@@ -6948,7 +8872,16 @@
               d[k] = { pic: id };
             }
       for (const [k, c] of Object.entries(PIX)) if (box.includes(`"${k}"`)) use.set('gold:' + k, c);
-      const state = { v: 1, cur, designs: saved, gold: goldNow === BLANK ? null : goldNow, rooms, suit, garage: { ...garage } },
+      const state = {
+          v: 1,
+          cur,
+          designs: saved,
+          gold: goldNow === BLANK ? null : goldNow,
+          rooms,
+          suit,
+          garage: { ...garage },
+          mine: copy(mineState()),
+        },
         ready = new Map();
       for (const [id, v] of use) ready.set(id, await picBlob(v));
       const db = await autoDb();
@@ -7062,6 +8995,8 @@
         last = snap();
         undoS.length = redoS.length = 0;
         some = Object.keys(old).length > 0;
+        await mineBack(s.mine);
+        some ||= MKS.list.length > 0 || MKS.open;
         for (const [k, v] of Object.entries(s.rooms ?? {})) {
           const [a, n, i] = k.split('/');
           if (FLAT[k] || GAME[a]?.[n]?.[i]) KEPT[k] = v;

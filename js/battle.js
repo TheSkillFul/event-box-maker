@@ -2540,7 +2540,12 @@ gl_FragColor=vec4(mix(c,vec3(.66,.75,.84)*a.a,l.z*clamp((d-5000.)/22000.,0.,.55)
     texture('t', await W.pictureOf(W.tankId('t')));
     texture('h', await W.pictureOf(W.tankId('h')));
     const l = E('btPaint');
-    if (!l.length)
+    if (l.of !== W.paintStamp()) {
+      l.of = W.paintStamp();
+      l.replaceChildren();
+      if (W.garage.paint === 'my-draft') l.append(new Option('My new paint', 'my-draft'));
+    }
+    if (l.length < 2)
       for (const [g, t] of W.allPaints()) {
         const o = document.createElement('optgroup');
         o.label = g;

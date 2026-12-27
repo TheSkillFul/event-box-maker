@@ -4,6 +4,10 @@ Design tool for Tanki Online event boxes, gold boxes, drop zones, tanks and pain
 
 New here? Open the app and click **How to use** in the side bar.
 
+## Make your own paint
+
+Open **Paints** and click **Make my own paint**. Upload a picture or pick a colour, choose the metal frame and the metal parts, give it a name and save it. **Save to a file** makes a file you can send to someone else, who opens it with **Open a paint file**.
+
 ## Use it without internet
 
 Click **Code**, then **Download ZIP**. Unzip it and double-click `index.html`.

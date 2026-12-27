@@ -245,6 +245,16 @@
           done: (s) => W.garage.paint !== s,
         },
         { see: '#pn .find', title: 'Find one quickly', text: 'Search by name or show one kind only. The button saves all paint pictures.' },
+        {
+          see: '#pnMake',
+          title: 'Make your own paint',
+          text: 'Upload a picture or start with a colour. Then choose the metal frame, the metal parts, the fitted look and the garage card.',
+        },
+        {
+          see: '#pnMake',
+          title: 'Give it a name',
+          text: 'Save paint keeps it under My paints, with the name you type. Final picture makes one big image of your tank to share.',
+        },
         { see: '#pnGo', title: 'Take it for a drive', text: 'This opens the battle with your tank in this paint.' },
       ],
     },
