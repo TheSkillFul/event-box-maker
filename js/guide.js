@@ -247,8 +247,8 @@
         { see: '#pn .find', title: 'Find one quickly', text: 'Search by name or show one kind only. The button saves all paint pictures.' },
         {
           see: '#pnMake',
-          title: 'Make your own paint',
-          text: 'Upload a picture or start with a colour. Then choose the metal frame, the metal parts, the fitted look and the garage card.',
+          title: 'Design your own tank',
+          text: 'Pick an event theme or start with your own picture. Then change the metal, add 3D objects, decorate the trees and edit the garage card.',
         },
         {
           see: '#pnMake',

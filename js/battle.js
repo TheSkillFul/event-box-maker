@@ -65,12 +65,12 @@
           raw(m.f, Uint16Array),
         ),
       ));
-  const fromEditor = (d) => {
+  const fromEditor = (d, big = 75) => {
     const o = Array.from(d);
     for (let i = 0; i < o.length; i += 8)
       for (const k of [0, 3]) {
         const [x, y, z] = [o[i + k], o[i + k + 1], o[i + k + 2]],
-          s = k ? 1 : 75;
+          s = k ? 1 : big;
         o[i + k] = -x * s;
         o[i + k + 1] = z * s;
         o[i + k + 2] = y * s;
@@ -99,7 +99,7 @@
           [-1, 1],
         ].flatMap(([x, y]) => [x * s, y * s, 0, 0, 0, 1, (x + 1) / 2, (1 - y) / 2]),
       );
-  function texture(key, src, soft) {
+  function texture(key, src, soft, rep) {
     const pot = (n) => Math.min(1024, 2 ** Math.round(Math.log2(n))),
       w = pot(src.width),
       h = pot(src.height);
@@ -117,7 +117,7 @@
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, c);
     if (!soft) g.generateMipmap(g.TEXTURE_2D);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, soft ? g.LINEAR : g.LINEAR_MIPMAP_LINEAR);
-    for (const q of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, q, g.CLAMP_TO_EDGE);
+    for (const q of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, q, rep ? g.REPEAT : g.CLAMP_TO_EDGE);
     const e = g.getExtension('EXT_texture_filter_anisotropic');
     if (e && !soft) g.texParameterf(g.TEXTURE_2D, e.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return t;
@@ -259,7 +259,13 @@ gl_FragColor=vec4(mix(c,vec3(.66,.75,.84)*a.a,l.z*clamp((d-5000.)/22000.,0.,.55)
   }
   const plants = (r, o = {}) => {
     for (const [i, X, Y, Z] of map.sprites)
-      draw(mesh['sp' + i], tex[i === map.tree ? 'x/tree' : 'm' + i], [X, Y, Z], r, { light: 0, cut: 0.35, ...o });
+      if (!wood[i]?.off)
+        draw(mesh['sp' + i], tex[wood[i] ? 'w' + i : i === map.tree ? 'x/tree' : 'm' + i], [X, Y, Z], r, {
+          s: wood[i]?.s ?? 1,
+          light: 0,
+          cut: 0.35,
+          ...o,
+        });
   };
   function bakeSun() {
     // the shadows of everything that never moves, and the picture for the small map
@@ -1887,7 +1893,15 @@ gl_FragColor=vec4(mix(c,vec3(.66,.75,.84)*a.a,l.z*clamp((d-5000.)/22000.,0.,.55)
             spin(t.tu + (gone ? t.fell || 0 : 0)),
           ),
           bk = apply(rt, [0, -t.kick * 26, 0]);
-        draw(model(t.th), tex[t.tt], [t.x + at[0] + bk[0], t.y + at[1] + bk[1], t.z + at[2] + bk[2]], rt, see);
+        const tp = [t.x + at[0] + bk[0], t.y + at[1] + bk[1], t.z + at[2] + bk[2]];
+        draw(model(t.th), tex[t.tt], tp, rt, see);
+        if (t.tt === 't')
+          for (const q of decoL)
+            draw(q.m, tex[q.t], q.on === 't' ? tp : [t.x, t.y, t.z], q.on === 't' ? rt : r, {
+              ...see,
+              ...q.o,
+              ...(gone && { light: 1, cut: q.o.cut }),
+            });
       };
     const near2 = sunMat([m.x - Math.sin(S.camA) * 1500, m.y + Math.cos(S.camA) * 1500, m.z], 2900, 1024);
     onto(tankMap, near2, () => {
@@ -1960,6 +1974,7 @@ gl_FragColor=vec4(mix(c,vec3(.66,.75,.84)*a.a,l.z*clamp((d-5000.)/22000.,0.,.55)
     for (const t of tanks()) body(t);
     boxes();
     for (const [i, X, Y, Z] of map.sprites) {
+      if (wood[i]?.off) continue;
       const l = Math.hypot(X - eye[0], Y - eye[1]),
         ax = m.x - eye[0],
         ay = m.y - eye[1],
@@ -1969,10 +1984,10 @@ gl_FragColor=vec4(mix(c,vec3(.66,.75,.84)*a.a,l.z*clamp((d-5000.)/22000.,0.,.55)
         near = l < 850 || (along > 0 && along < n && off < 330);
       draw(
         mesh['sp' + i],
-        tex[i === map.tree ? 'x/tree' : 'm' + i],
+        tex[wood[i] ? 'w' + i : i === map.tree ? 'x/tree' : 'm' + i],
         [X, Y, Z],
         face,
-        near ? { light: 0, cut: 0.05, col: [1, 1, 1, 0.22] } : { light: 0, cut: 0.35 },
+        near ? { s: wood[i]?.s ?? 1, light: 0, cut: 0.05, col: [1, 1, 1, 0.22] } : { s: wood[i]?.s ?? 1, light: 0, cut: 0.35 },
       );
     } // plants in front of the tank turn clear
     g.depthMask(false);
@@ -2536,7 +2551,54 @@ gl_FragColor=vec4(mix(c,vec3(.66,.75,.84)*a.a,l.z*clamp((d-5000.)/22000.,0.,.55)
       span = Math.max(hi[0] - lo[0], hi[1] - lo[1]) + 900;
     map.view = [(lo[0] + hi[0] - span) / 2, (lo[1] + hi[1] - span) / 2, span];
   }
+  let wood = {},
+    woodKey = '',
+    decoKey = null,
+    decoL = [];
+  async function dressDeco() {
+    // the 3D objects on your tank and your own trees
+    const d = await W.deco(),
+      key = d ? d.stamp : '';
+    if (key !== decoKey) {
+      decoKey = key;
+      for (const q of decoL) {
+        g.deleteBuffer(q.m.b);
+        g.deleteTexture(tex[q.t]);
+        delete tex[q.t];
+      }
+      decoL = (d?.list ?? []).map((q, i) => {
+        const n = q.v.reduce((a, v) => a + v.length, 0),
+          v = new Float32Array(n);
+        let at = 0;
+        for (const z of q.v) {
+          v.set(z, at);
+          at += z.length;
+        }
+        texture('deco' + i, q.pic, false, q.wall);
+        return {
+          m: fromEditor(v, 1),
+          t: 'deco' + i,
+          on: q.on,
+          o: { cut: q.cut ? 0.4 : 0, light: q.e ? 0 : 1, gloss: q.e || q.cut ? 0 : 0.35 },
+        };
+      });
+    }
+    const t = d?.trees ?? {},
+      tk = Object.entries(t)
+        .map(([i, q]) => i + (q ? q.c.no + q.s : 'x'))
+        .join();
+    if (tk !== woodKey) {
+      woodKey = tk;
+      wood = {};
+      for (const [i, q] of Object.entries(t)) {
+        if (q) texture('w' + i, q.c);
+        wood[i] = q ? { s: q.s } : { off: 1 };
+      }
+      bakeSun();
+    }
+  }
   async function dressMine() {
+    await dressDeco();
     texture('t', await W.pictureOf(W.tankId('t')));
     texture('h', await W.pictureOf(W.tankId('h')));
     const l = E('btPaint');

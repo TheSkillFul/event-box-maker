@@ -2855,16 +2855,16 @@
     P3 = g.createProgram();
     sh(
       g.VERTEX_SHADER,
-      'attribute vec3 p,n;attribute vec2 t;uniform mat3 r;uniform vec2 s;uniform float o;uniform vec4 f;varying vec2 v;varying vec3 m;void main(){vec3 q=r*(p*f.w+f.xyz);v=t;m=r*n;float w=6.-q.z;gl_Position=vec4(q.x*s.x,q.y*s.y,(-q.z*.3-o)*w*.5,w);}',
+      'attribute vec3 p,n;attribute vec2 t;uniform mat3 r;uniform vec2 s;uniform float o;uniform vec4 f;uniform mat3 sr;varying vec2 v;varying vec3 m,z,N0;void main(){vec3 a=p*f.w+f.xyz,q=r*a;v=t;m=r*n;z=sr*(a+n*.012);N0=sr*n;float w=6.-q.z;gl_Position=vec4(q.x*s.x,q.y*s.y,(-q.z*.3-o)*w*.5,w);}',
     );
     sh(
       g.FRAGMENT_SHADER,
-      'precision mediump float;uniform sampler2D x;uniform vec4 k;varying vec2 v;varying vec3 m;void main(){if(k.a>0.){gl_FragColor=vec4(k.rgb*k.a,k.a);return;}vec3 N=normalize(m),L=normalize(vec3(-.35,.6,.75));float y=max(dot(N,L),0.),l=.80+.07*N.y+.32*y,h=pow(max(dot(N,normalize(L+vec3(0.,0.,1.))),0.),26.),e=pow(1.-abs(N.z),3.);vec4 c=texture2D(x,v);gl_FragColor=vec4(k.a<-1.5?c.rgb:c.rgb*l+c.a*(.5*h+.22*e)*(c.rgb+.16),c.a);}',
+      '\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nuniform sampler2D x,y;uniform float sk;uniform vec4 k;varying vec2 v;varying vec3 m,z,N0;float lit(vec2 o){vec4 e=texture2D(y,z.xy*.5+.5+o);return step(z.z*.5+.5+.0016,dot(e.rgb,vec3(1.,1./255.,1./65025.)));}float dark(){if(sk<=0.)return 0.;float q=0.;for(int i=0;i<4;i++)for(int j=0;j<4;j++)q+=lit((vec2(float(i),float(j))-1.5)*.0011);return q/16.*sk*smoothstep(-.02,.09,N0.z);}void main(){if(k.a>0.){gl_FragColor=vec4(k.rgb*k.a,k.a);return;}vec3 N=normalize(m),L=normalize(vec3(-.35,.6,.75));float y=max(dot(N,L),0.),l=.80+.07*N.y+.32*y,h=pow(max(dot(N,normalize(L+vec3(0.,0.,1.))),0.),26.),e=pow(1.-abs(N.z),3.);vec4 c=texture2D(x,v);if(c.a<.02)discard;float d=k.a<-1.5?0.:dark();gl_FragColor=vec4(k.a<-1.5?c.rgb:c.rgb*l*(1.-.5*d)+c.a*(.5*h*(1.-.8*d)+.22*e*(1.-.5*d))*(c.rgb+.16),c.a);}',
     );
     ['p', 'n', 't'].forEach((a, i) => g.bindAttribLocation(P3, i, a));
     g.linkProgram(P3);
     g.useProgram(P3);
-    for (const k of ['r', 's', 'o', 'k', 'f']) u3[k] = g.getUniformLocation(P3, k);
+    for (const k of ['r', 's', 'o', 'k', 'f', 'sr', 'sk', 'y']) u3[k] = g.getUniformLocation(P3, k);
     g.enable(g.DEPTH_TEST);
     const o = [];
     for (const p of GOLD.PARTS) {
@@ -2948,6 +2948,10 @@
     g.uniform1f(u3.o, 0);
     if (M !== GOLD) {
       // the item itself, what stands next to it, and the outline of the chosen parts
+      const own = glBuf('m' + (M.flat === 'zone' || M.flat === 'flag' || M.flat === 'tree' ? room : M.tank || M.whole ? M.geo : room), () =>
+        softData(M.T ?? PARTS.flatMap((p) => p.tri)),
+      );
+      shadowPass(at, W, H, own);
       g.enable(g.BLEND);
       g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
       for (const [b, t, d, w] of mates()) {
@@ -2956,9 +2960,8 @@
         spot(d, w);
         g.drawArrays(g.TRIANGLES, 0, b.n);
       }
-      const own = glBuf('m' + (M.flat === 'zone' || M.flat === 'flag' || M.flat === 'tree' ? room : M.tank || M.whole ? M.geo : room), () =>
-        softData(M.T ?? PARTS.flatMap((p) => p.tri)),
-      );
+      drawDeco(at, spot);
+      g.enable(g.CULL_FACE);
       if (M.clear) g.disable(g.CULL_FACE);
       g.uniform4f(u3.k, 0, 0, 0, M.clear ? -2 : 0);
       g.bindTexture(g.TEXTURE_2D, tex3);
@@ -6185,11 +6188,12 @@
         }
         if (k === 'd') {
           e.preventDefault();
-          twin();
+          draftOn() ? MKS.tab === 'obj' && twinObj() : twin();
         }
         return;
       }
       if (typing || e.target.matches('select,input')) return;
+      if (page === 'paints') return draftOn() ? objKey(e, k) : undefined;
       const a = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
       if (e.target === c3 && a) {
         e.preventDefault();
@@ -6731,6 +6735,2969 @@
     }
     if (PARTS.length > 1) nav.append(el('hr'));
   }
+  /* ---------- 3D objects on the tank: shapes made here, the game's own things, and models from Blender ---------- */
+  const MESH = {},
+    D2 = Math.PI / 180,
+    tri = (a, b, c, A = [0, 0], B = [256, 0], C = [256, 256]) => ({ v: [a, b, c], uv: [A, B, C] }),
+    flip = (t) => ({ v: [t.v[0], t.v[2], t.v[1]], uv: [t.uv[0], t.uv[2], t.uv[1]] });
+  const mesh2 = (nu, nv, f) => {
+    const o = [],
+      real = (t) => Math.hypot(...V3.cross(V3.sub(t.v[1], t.v[0]), V3.sub(t.v[2], t.v[0]))) > 1e-5;
+    for (let i = 0; i < nu; i++)
+      for (let j = 0; j < nv; j++) {
+        const P = (a, b) => f(a / nu, b / nv),
+          Q = (a, b) => [(a / nu) * 256, 256 - (b / nv) * 256],
+          a = tri(P(i, j), P(i + 1, j), P(i + 1, j + 1), Q(i, j), Q(i + 1, j), Q(i + 1, j + 1)),
+          b = tri(P(i, j), P(i + 1, j + 1), P(i, j + 1), Q(i, j), Q(i + 1, j + 1), Q(i, j + 1));
+        if (real(a)) o.push(a);
+        if (real(b)) o.push(b);
+      }
+    return o;
+  };
+  const rotM = (rx = 0, ry = 0, rz = 0) => {
+      const [a, b, c] = [ry * D2, rx * D2, rz * D2],
+        [sa, ca, sb, cb, sc, cc] = [Math.sin(a), Math.cos(a), Math.sin(b), Math.cos(b), Math.sin(c), Math.cos(c)];
+      return [
+        ca * cc + sa * sb * sc,
+        -ca * sc + sa * sb * cc,
+        sa * cb,
+        cb * sc,
+        cb * cc,
+        -sb,
+        -sa * cc + ca * sb * sc,
+        sa * sc + ca * sb * cc,
+        ca * cb,
+      ];
+    },
+    by3 = (m, v) => [
+      m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+      m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
+      m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
+    ];
+  const put3 = (T, [x, y, z] = [0, 0, 0], r = [0, 0, 0], s = 1) => {
+    const S = Array.isArray(s) ? s : [s, s, s],
+      R = rotM(...r),
+      neg = S[0] * S[1] * S[2] < 0;
+    return T.map((t) => {
+      const n = {
+        v: t.v.map((p) =>
+          by3(
+            R,
+            p.map((q, i) => q * S[i]),
+          ).map((q, i) => q + [x, y, z][i]),
+        ),
+        uv: t.uv,
+      };
+      return neg ? flip(n) : n;
+    });
+  };
+  const lathe = (P, seg = 24, wave) =>
+      mesh2(seg, P.length - 1, (u, v) => {
+        const [r, y] = P[Math.round(v * (P.length - 1))],
+          a = u * 2 * Math.PI,
+          k = r * (wave ? wave(a) : 1);
+        return [Math.sin(a) * k, y, Math.cos(a) * k];
+      }),
+    ball = (r, seg = 20, n = 12, wave) =>
+      lathe(
+        Array.from({ length: n + 1 }, (_, i) => {
+          const a = (i / n) * Math.PI;
+          return [Math.sin(a) * r, -Math.cos(a) * r];
+        }),
+        seg,
+        wave,
+      );
+  const cyl = (r, R2, h, seg = 22) =>
+      lathe(
+        [
+          [0, 0],
+          [r, 0],
+          [R2, h],
+          [0, h],
+        ],
+        seg,
+      ),
+    cone = (r, h, seg = 22) =>
+      lathe(
+        [
+          [0, 0],
+          [r, 0],
+          [0, h],
+        ],
+        seg,
+      ),
+    slab = (w, h, d) =>
+      [
+        [0, 0],
+        [0, 90],
+        [0, 180],
+        [0, 270],
+        [90, 0],
+        [-90, 0],
+      ].flatMap(([rx, ry], i) => {
+        const a = i < 4 ? (i % 2 ? d : w) : w,
+          b = i < 4 ? h : d,
+          c = i < 4 ? (i % 2 ? w : d) : h;
+        return put3(
+          mesh2(1, 1, (u, v) => [(u - 0.5) * a, (v - 0.5) * b, c / 2]),
+          [0, h / 2, 0],
+          [rx, ry, 0],
+        );
+      });
+  const hoop = (R, r, arc = 1, seg = 36) =>
+    mesh2(seg, 12, (u, v) => {
+      const a = u * arc * 2 * Math.PI,
+        b = v * 2 * Math.PI,
+        k = R + r * Math.cos(b);
+      return [Math.cos(a) * k, Math.sin(a) * k, r * Math.sin(b)];
+    });
+  const tube = (P, r, n = 10, ends = 3) => {
+    const L = P.length - 1,
+      at = (i) => P[clamp(i, 0, L)],
+      R = [],
+      rad = (i) => (typeof r === 'function' ? r(i / L) : r);
+    for (let i = 0, a = null; i <= L; i++) {
+      const t = V3.unit(V3.sub(at(i + 1), at(i - 1)));
+      a ??= Math.abs(t[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0];
+      const k = a[0] * t[0] + a[1] * t[1] + a[2] * t[2];
+      a = V3.unit(a.map((q, j) => q - t[j] * k));
+      R.push([t, a, V3.cross(t, a)]);
+    }
+    const T = mesh2(n, L, (u, v) => {
+      const i = Math.round(v * L),
+        a = u * 2 * Math.PI,
+        [, A, B] = R[i],
+        k = rad(i);
+      return P[i].map((q, j) => q + (A[j] * Math.cos(a) + B[j] * Math.sin(a)) * k);
+    });
+    const c = P[0],
+      q = T[0],
+      m = V3.cross(V3.sub(q.v[1], q.v[0]), V3.sub(q.v[2], q.v[0])),
+      d = V3.sub(q.v[0], c),
+      ok = m[0] * d[0] + m[1] * d[1] + m[2] * d[2] > 0;
+    return [
+      ...(ok ? T : T.map(flip)),
+      ...(ends & 1 ? put3(ball(rad(0), n, 6), P[0]) : []),
+      ...(ends & 2 ? put3(ball(rad(L), n, 6), P[L]) : []),
+    ];
+  };
+  const arcOf = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n)),
+    spread3 = (n, f) => Array.from({ length: n }, (_, i) => f(i, (i / n) * 360)).flat();
+  /* any flat picture becomes a solid thing: its outline is followed and gets real sides */
+  function thick(c, w, h, d, N = 90) {
+    const k = N / Math.max(c.width, c.height),
+      n = Math.max(4, Math.round(c.width * k)),
+      m = Math.max(4, Math.round(c.height * k)),
+      o = mk(n, m),
+      x = o.getContext('2d', { willReadFrequently: true });
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(c, 0, 0, n, m);
+    const a = x.getImageData(0, 0, n, m).data,
+      A = (i, j) => (i < 0 || j < 0 || i >= n || j >= m ? 0 : a[(j * n + i) * 4 + 3] / 255),
+      T = [],
+      P = (i, j, z) => [((i + 0.5) / n - 0.5) * w, (0.5 - (j + 0.5) / m) * h + h / 2, z],
+      U = (i, j) => [clamp((i + 0.5) / n, 0, 1) * 256, clamp((j + 0.5) / m, 0, 1) * 256];
+    const face = (q) => {
+      for (let i = 1; i < q.length - 1; i++) {
+        const t = [q[0], q[i], q[i + 1]];
+        T.push(
+          { v: t.map((p) => P(...p, -d / 2)), uv: t.map((p) => U(...p)) },
+          { v: [t[0], t[2], t[1]].map((p) => P(...p, d / 2)), uv: [t[0], t[2], t[1]].map((p) => U(...p)) },
+        );
+      }
+    };
+    for (let j = -1; j < m; j++) {
+      let run = null;
+      const end = (i) => {
+        if (run !== null) {
+          face([
+            [run, j],
+            [i, j],
+            [i, j + 1],
+            [run, j + 1],
+          ]);
+          run = null;
+        }
+      };
+      for (let i = -1; i < n; i++) {
+        const q = [
+            [i, j],
+            [i + 1, j],
+            [i + 1, j + 1],
+            [i, j + 1],
+          ],
+          v = q.map((p) => A(...p)),
+          on = v.map((z) => z >= 0.5),
+          s = on.filter(Boolean).length;
+        if (s === 4) {
+          run ??= i;
+          continue;
+        }
+        end(i);
+        if (!s) continue;
+        const poly2 = [],
+          cut = [];
+        for (let e = 0; e < 4; e++) {
+          const f = (e + 1) % 4;
+          if (on[e]) poly2.push(q[e]);
+          if (on[e] !== on[f]) {
+            const t = (v[e] - 0.5) / (v[e] - v[f]),
+              p = q[e].map((z, r) => z + (q[f][r] - z) * t);
+            poly2.push(p);
+            cut.push([p, on[e]]);
+          }
+        }
+        if (poly2.length > 2) face(poly2);
+        for (let e = 0; e < cut.length; e += 2) {
+          let [p, out] = cut[e],
+            [r] = cut[(e + 1) % cut.length];
+          if (!out) [p, r] = [r, p];
+          const mid = q.reduce((z, y, g) => (on[g] ? [z[0] + y[0] / s, z[1] + y[1] / s] : z), [0, 0]),
+            up = U(...p.map((z, g) => z + clamp(mid[g] - z, -1, 1))),
+            ur = U(...r.map((z, g) => z + clamp(mid[g] - z, -1, 1))),
+            z0 = -d / 2,
+            z1 = d / 2;
+          T.push(
+            { v: [P(...p, z0), P(...p, z1), P(...r, z1)], uv: [up, up, ur] },
+            { v: [P(...p, z0), P(...r, z1), P(...r, z0)], uv: [up, ur, ur] },
+          );
+        }
+      }
+      end(n);
+    }
+    return T;
+  }
+  const solidPic = (c) => {
+    const o = mk(c.width, c.height),
+      x = o.getContext('2d');
+    for (const r of [5, 3, 1.5]) for (let i = 0; i < 8; i++) x.drawImage(c, Math.cos(i * 0.785) * r, Math.sin(i * 0.785) * r);
+    for (let i = 0; i < 3; i++) x.drawImage(c, 0, 0);
+    return o;
+  };
+  const inkPic = (f, S = 200) => {
+      const c = mk(S),
+        x = c.getContext('2d');
+      x.translate(S / 2, S / 2);
+      x.scale(S * 0.47, S * 0.47);
+      f(x);
+      return c;
+    },
+    cutOut = (path, w, h, d, N) =>
+      thick(
+        inkPic((x) => x.fill(typeof path === 'string' ? sq(path) : path, 'evenodd')),
+        w / 0.94,
+        h / 0.94,
+        d,
+        N,
+      ).map((t) => ({ ...t, v: t.v.map((p) => [p[0], p[1] - h * 0.032, p[2]]) }));
+  const BAT =
+      'M0 -.1C.08 -.3 .1 -.42 .16 -.42L.2 -.25H.24L.3 -.42C.38 -.2 .5 -.3 .62 -.45C.8 -.4 .95 -.15 1 .2C.85 .08 .7 .1 .62 .3C.5 .12 .36 .14 .28 .36C.2 .3 .1 .36 0 .55C-.1 .36 -.2 .3 -.28 .36C-.36 .14 -.5 .12 -.62 .3C-.7 .1 -.85 .08 -1 .2C-.95 -.15 -.8 -.4 -.62 -.45C-.5 -.3 -.38 -.2 -.3 -.42L-.24 -.25H-.2L-.16 -.42C-.1 -.42 -.08 -.3 0 -.1Z',
+    MASK =
+      'M-1 -.45C-.8 -.62 -.35 -.5 0 -.3C.35 -.5 .8 -.62 1 -.45C1.02 .1 .8 .52 .45 .5C.22 .48 .12 .2 0 .2C-.12 .2 -.22 .48 -.45 .5C-.8 .52 -1.02 .1 -1 -.45ZM-.72 -.12C-.6 -.3 -.36 -.26 -.22 -.02C-.36 .16 -.62 .14 -.72 -.12ZM.72 -.12C.6 -.3 .36 -.26 .22 -.02C.36 .16 .62 .14 .72 -.12Z',
+    FEATHER = 'M0 1C-.12 .7 -.3 .4 -.32 -.1C-.34 -.6 -.15 -.95 0 -1C.15 -.95 .34 -.6 .32 -.1C.3 .4 .12 .7 0 1Z',
+    LEAF = 'M0 1C-.5 .6 -.62 .1 -.4 -.3C-.25 -.6 -.1 -.8 0 -1C.1 -.8 .25 -.6 .4 -.3C.62 .1 .5 .6 0 1Z';
+  const gr = (n, c, T, more) => ({ n, c, T, ...more }),
+    bulbs = ['#ff3b30', '#ffd60a', '#34c759', '#2f8cff', '#ff5fd2'],
+    bow = (y, k = 1) => [
+      ...put3(hoop(6 * k, 2 * k), [-7 * k, y + 3 * k, 0], [0, 0, 20], [1.2, 0.8, 1]),
+      ...put3(hoop(6 * k, 2 * k), [7 * k, y + 3 * k, 0], [0, 0, -20], [1.2, 0.8, 1]),
+      ...put3(ball(3 * k), [0, y + 2 * k, 0]),
+    ],
+    balloon = (x, y, z, r) => [
+      ...put3(
+        lathe([
+          [0, -r * 1.25],
+          [r * 0.16, -r * 1.2],
+          [r * 0.1, -r * 1.08],
+          [r * 0.5, -r * 0.8],
+          [r * 0.86, -r * 0.35],
+          [r, 0.1 * r],
+          [r * 0.9, r * 0.55],
+          [r * 0.55, r * 0.9],
+          [0, r * 1.03],
+        ]),
+        [x, y, z],
+      ),
+    ];
+  const five = (R, r, d) => cutOut(ngon(10, 0, r), R * 2, R * 2, d, 60);
+  const PROPS = {
+    // every group has its own colour that can be changed
+    'santa-hat': [
+      'Santa hat',
+      'Christmas',
+      () => [
+        gr('Hat', '#d0121f', [
+          ...tube(
+            arcOf(18, (t) => [36 * t ** 2.3, 5 + 62 * t - 30 * t ** 3, 0]),
+            (t) => 24.5 * (1 - t) ** 0.8 + 3,
+            20,
+            2,
+          ),
+        ]),
+        gr('Fur', '#f7f7f4', [...put3(hoop(25, 7), [0, 7, 0], [90, 0, 0]), ...put3(ball(7.5, 14, 9), [38, 35, 0])]),
+      ],
+    ],
+    'xmas-tree': [
+      'Christmas tree',
+      'Christmas',
+      () => [
+        gr(
+          'Tree',
+          '#1f7a3a',
+          [0, 1, 2, 3].flatMap((i) =>
+            put3(
+              lathe(
+                [
+                  [0, 2],
+                  [34 - i * 7, 0],
+                  [30 - i * 7, 5],
+                  [7 - i, 27],
+                  [0, 28],
+                ],
+                22,
+                (a) => 1 + 0.08 * Math.sin(a * 9),
+              ),
+              [0, 14 + i * 18, 0],
+            ),
+          ),
+        ),
+        gr('Trunk', '#6b4423', cyl(6, 6, 16)),
+        gr('Star', '#ffd23c', put3(five(10, 0.45, 4), [0, 88, 0]), { e: 1 }),
+        ...bulbs.slice(0, 4).map((c, q) =>
+          gr(
+            'Balls ' + (q + 1),
+            c,
+            [0, 1, 2, 3].flatMap((i) =>
+              [0, 1].flatMap((j) => {
+                const a = (j * 180 + q * 45 + i * 33) * D2,
+                  r = 31 - i * 7;
+                return put3(ball(3.4, 10, 7), [Math.sin(a) * r, 15 + i * 18, Math.cos(a) * r]);
+              }),
+            ),
+          ),
+        ),
+      ],
+    ],
+    present: [
+      'Present',
+      'Christmas',
+      () => [
+        gr('Paper', '#c8102e', slab(40, 32, 40)),
+        gr('Ribbon', '#ffd23c', [...put3(slab(41.2, 32.8, 7), [0, -0.2, 0]), ...put3(slab(7, 32.8, 41.2), [0, -0.2, 0]), ...bow(33, 1.15)]),
+      ],
+    ],
+    'candy-cane': [
+      'Candy cane',
+      'Christmas',
+      () => {
+        const P = arcOf(48, (t) =>
+            t < 0.62 ? [0, 4 + (t / 0.62) * 52, 0] : ((a) => [12 - Math.cos(a) * 12, 56 + Math.sin(a) * 12, 0])(((t - 0.62) / 0.38) * 3.1),
+          ),
+          G = [[], []];
+        for (let i = 0; i < 16; i++) G[i % 2].push(...tube(P.slice(i * 3, i * 3 + 4), 5));
+        return [gr('Stripes', '#d8121f', G[0]), gr('Candy', '#fbfbf8', G[1])];
+      },
+    ],
+    snowman: [
+      'Snowman',
+      'Christmas',
+      () => [
+        gr('Snow', '#f4f8fb', [...put3(ball(22), [0, 19, 0]), ...put3(ball(15.5), [0, 47, 0]), ...put3(ball(11), [0, 68, 0])]),
+        gr('Hat and buttons', '#1b1d22', [
+          ...put3(cyl(13, 13, 2), [0, 76, 0]),
+          ...put3(cyl(8.5, 9, 14), [0, 77, 0]),
+          ...[42, 50].flatMap((y) => put3(ball(1.9, 8, 6), [0, y, 15])),
+          ...[-4, 4].flatMap((x) => put3(ball(1.7, 8, 6), [x, 71, 9.8])),
+        ]),
+        gr('Nose', '#ff7a1a', put3(cone(2.4, 13, 10), [0, 67, 10], [90, 0, 0])),
+        gr('Scarf', '#c8102e', [...put3(hoop(10, 3), [0, 59, 0], [90, 0, 0]), ...put3(slab(6, 18, 3), [6, 42, 14], [-8, 0, 8])]),
+      ],
+    ],
+    wreath: [
+      'Wreath',
+      'Christmas',
+      () => [
+        gr(
+          'Leaves',
+          '#1f7a3a',
+          put3(
+            spread3(30, (i, a) => put3(ball(7.2, 9, 6), [Math.cos(a * D2) * 24, Math.sin(a * D2) * 24, (i % 3) * 2 - 2])),
+            [0, 31, 0],
+          ),
+        ),
+        gr(
+          'Berries',
+          '#e01b24',
+          put3(
+            spread3(10, (i, a) => put3(ball(2.7, 9, 6), [Math.cos((a + 12) * D2) * 24, Math.sin((a + 12) * D2) * 24, 7.5])),
+            [0, 31, 0],
+          ),
+        ),
+        gr('Bow', '#ffd23c', put3(bow(0, 1.1), [0, 5, 8])),
+      ],
+    ],
+    bell: [
+      'Bell',
+      'Christmas',
+      () => [
+        gr('Bell', '#f0b323', [
+          ...lathe([
+            [0, 6],
+            [20, 5],
+            [23, 4],
+            [21, 9],
+            [16, 16],
+            [13, 30],
+            [9, 38],
+            [0, 40],
+          ]),
+          ...put3(hoop(4, 1.6), [0, 43, 0]),
+        ]),
+        gr('Clapper', '#8a5a12', put3(ball(5), [0, 4, 0])),
+        gr('Bow', '#c8102e', put3(bow(0, 1), [0, 36, 9])),
+      ],
+    ],
+    lights: [
+      'String of lights',
+      'Christmas',
+      () => {
+        const P = arcOf(40, (t) => [(t - 0.5) * 150, 22 - Math.sin(t * Math.PI * 3) ** 2 * 12, 0]);
+        return [
+          gr('Cable', '#1d3b2a', tube(P, 1.1, 6)),
+          ...bulbs.map((c, q) =>
+            gr(
+              'Light ' + (q + 1),
+              c,
+              P.filter((_, i) => i % 3 === 0 && (i / 3) % 5 === q).flatMap((p) =>
+                put3(ball(3.4, 10, 7), [p[0], p[1] - 4, 0], [0, 0, 0], [1, 1.4, 1]),
+              ),
+              { e: 1 },
+            ),
+          ),
+        ];
+      },
+    ],
+    snow: [
+      'Pile of snow',
+      'Christmas',
+      () => [
+        gr(
+          'Snow',
+          '#f6fafd',
+          [
+            [0, 0, 26],
+            [22, 4, 17],
+            [-21, -5, 19],
+            [6, 13, 16],
+            [-8, -14, 15],
+          ].flatMap(([x, z, r]) => put3(ball(r, 16, 9), [x, 0, z], [0, 0, 0], [1.1, 0.48, 1])),
+        ),
+      ],
+    ],
+    pumpkin: [
+      'Pumpkin',
+      'Halloween',
+      () => {
+        const w = (a) => 1 - 0.09 * Math.abs(Math.sin(a * 5)),
+          eye = (x, y) => put3(cutOut(ngon(3 * 2, 0, 0.5), 13, 12, 3, 30), [x, y, 25.5], [-6, x * 1.7, 0]);
+        return [
+          gr('Pumpkin', '#f07a13', put3(ball(28, 50, 14, w), [0, 24, 0], [0, 0, 0], [1.1, 0.86, 1.1])),
+          gr(
+            'Stem',
+            '#4d6b2a',
+            tube(
+              arcOf(6, (t) => [t * t * 7, 45 + t * 14, 0]),
+              (t) => 4.5 - t * 1.5,
+              8,
+            ),
+          ),
+          gr(
+            'Face',
+            '#ffe14a',
+            [
+              ...eye(-10, 25),
+              ...eye(10, 25),
+              ...[-2, -1, 0, 1, 2].flatMap((i) =>
+                put3(slab(6.2, i % 2 ? 3 : 7, 3), [i * 6, i % 2 ? 16 : 12 + Math.abs(i), 28.5 - Math.abs(i) * 1.7], [0, i * 13, 0]),
+              ),
+            ],
+            { e: 1 },
+          ),
+        ];
+      },
+    ],
+    'witch-hat': [
+      'Witch hat',
+      'Halloween',
+      () => [
+        gr('Hat', '#2a1a3d', [
+          ...lathe(
+            [
+              [0, 0],
+              [38, 0],
+              [39, 1.5],
+              [36, 3],
+              [20, 4],
+              [0, 5],
+            ],
+            30,
+          ),
+          ...tube(
+            arcOf(12, (t) => [t * t * 14, 3 + t * 58 - t * t * 6, -t * t * 5]),
+            (t) => 20 * (1 - t) ** 0.9 + 1,
+            20,
+            2,
+          ),
+        ]),
+        gr('Band', '#8f35d6', put3(hoop(18.5, 3.2), [0, 9, 0], [90, 0, 0], [1, 1, 1.3])),
+        gr('Buckle', '#ffd23c', put3(hoop(5, 1.5, 1, 4), [0, 9, 21.5], [0, 0, 45])),
+      ],
+    ],
+    ghost: [
+      'Ghost',
+      'Halloween',
+      () => [
+        gr(
+          'Ghost',
+          '#f2f4fa',
+          lathe(
+            [
+              [0, 6],
+              [18, 4],
+              [23, 0],
+              [20, 14],
+              [18, 34],
+              [16, 48],
+              [11, 58],
+              [5, 62.5],
+              [0, 64],
+            ],
+            36,
+            (a) => 1 + 0.07 * Math.sin(a * 6),
+          ),
+        ),
+        gr('Face', '#15131c', [
+          ...[-6, 6].flatMap((x) => put3(ball(3.4, 10, 8), [x, 46, 14.5], [0, 0, 0], [1, 1.5, 0.5])),
+          ...put3(ball(3.6, 10, 8), [0, 35, 17], [0, 0, 0], [1, 1.5, 0.5]),
+        ]),
+      ],
+    ],
+    bat: [
+      'Bat',
+      'Halloween',
+      () => [
+        gr('Bat', '#241a33', put3(cutOut(BAT, 74, 74, 4), [0, -16, 0])),
+        gr(
+          'Eyes',
+          '#ff3b30',
+          [-3, 3].flatMap((x) => put3(ball(1.5, 8, 6), [x, 25, 2.4])),
+          { e: 1 },
+        ),
+      ],
+    ],
+    grave: [
+      'Gravestone',
+      'Halloween',
+      () => [
+        gr('Stone', '#8b9096', [...cutOut('M-.62 1V-.3C-.62 -1.2 .62 -1.2 .62 -.3V1Z', 60, 60, 10), ...slab(48, 5, 18)]),
+        gr('Letters', '#3a3e44', put3(textMesh('RIP', 1, 13, 3), [0, 27, 5])),
+      ],
+    ],
+    skull: [
+      'Skull',
+      'Halloween',
+      () => [
+        gr('Bone', '#e9e3d0', [...put3(ball(19), [0, 28, 0], [0, 0, 0], [1, 0.95, 1.08]), ...put3(slab(19, 13, 15), [0, 5, 8])]),
+        gr('Holes', '#17140f', [
+          ...[-7, 7].flatMap((x) => put3(ball(5.2, 12, 8), [x, 27, 17], [0, 0, 0], [1, 1.05, 0.6])),
+          ...put3(cone(2.6, 6, 4), [0, 17, 19.5]),
+          ...[-6, -2, 2, 6].flatMap((x) => put3(slab(0.9, 7, 1), [x, 5, 15.5])),
+        ]),
+      ],
+    ],
+    candle: [
+      'Candle',
+      'Halloween',
+      () => [
+        gr(
+          'Wax',
+          '#efe6cd',
+          lathe(
+            [
+              [0, 0],
+              [9, 0],
+              [8, 3],
+              [6.5, 5],
+              [6.5, 34],
+              [5, 36],
+              [0, 34],
+            ],
+            18,
+            (a) => 1 + 0.05 * Math.sin(a * 5),
+          ),
+        ),
+        gr(
+          'Flame',
+          '#ffb01f',
+          put3(
+            lathe(
+              [
+                [0, 0],
+                [3.4, 4],
+                [2.4, 9],
+                [0, 16],
+              ],
+              12,
+            ),
+            [0, 37, 0],
+          ),
+          { e: 1 },
+        ),
+      ],
+    ],
+    mask: [
+      'Carnival mask',
+      'Carnival',
+      () => {
+        const bend = (T) => T.map((t) => ({ ...t, v: t.v.map((p) => [p[0], p[1], p[2] - (p[0] * p[0]) / 75]) }));
+        return [
+          gr('Mask', '#7a1fa8', bend(put3(cutOut(MASK, 70, 70, 4), [0, -14, 0]))),
+          gr('Gold edge', '#ffc726', bend(put3(cutOut(MASK, 76, 76, 2.5), [0, -17.5, -1.5]))),
+          ...['#ff2f7e', '#19c37d', '#ffb400'].map((c, q) =>
+            gr(
+              'Feathers ' + (q + 1),
+              c,
+              [-4, -3, -2, -1, 0, 1, 2, 3, 4]
+                .filter((i) => (i + 6) % 3 === q)
+                .flatMap((i) => put3(put3(cutOut(FEATHER, 42, 42, 1.5, 46), [0, 0, 0]), [i * 4, 24, -4], [-10, 0, -i * 13])),
+            ),
+          ),
+          gr('Stones', '#2fe0ff', [...put3(ball(4), [0, 24, 3]), ...[-26, 26].flatMap((x) => put3(ball(2.6), [x, 27, -6]))], { e: 1 }),
+        ];
+      },
+    ],
+    feathers: [
+      'Feather fan',
+      'Carnival',
+      () => [
+        ...['#ff2f7e', '#ffb400', '#12b886', '#2f7bff'].map((c, q) =>
+          gr(
+            'Feathers ' + (q + 1),
+            c,
+            Array.from({ length: 11 }, (_, i) => i - 5)
+              .filter((i) => (i + 8) % 4 === q)
+              .flatMap((i) => put3(cutOut(FEATHER, 78, 78, 2, 50), [0, 4, (i % 2) * 1.5], [-6, 0, -i * 15])),
+          ),
+        ),
+        gr('Holder', '#ffc726', [...put3(ball(9), [0, 8, 1]), ...put3(ball(3.5), [0, 9, 9])]),
+      ],
+    ],
+    maraca: [
+      'Maraca',
+      'Carnival',
+      () => [
+        gr('Shaker', '#ff8a1a', put3(ball(14, 22, 14), [0, 50, 0], [0, 0, 0], [1, 1.25, 1])),
+        gr(
+          'Stripes',
+          '#12a150',
+          [44, 56].flatMap((y) => put3(hoop(13, 1.9), [0, y, 0], [90, 0, 0])),
+        ),
+        gr(
+          'Handle',
+          '#7a4520',
+          tube(
+            [
+              [0, 3, 0],
+              [0, 20, 0],
+              [0, 36, 0],
+            ],
+            3.3,
+          ),
+        ),
+      ],
+    ],
+    drum: [
+      'Drum',
+      'Carnival',
+      () => [
+        gr('Drum', '#1466d8', cyl(25, 25, 34, 30)),
+        gr('Skin', '#f7f2e2', [...put3(cyl(23.5, 23.5, 1.5, 30), [0, 33.5, 0])]),
+        gr('Rings', '#ffc726', [
+          ...[2, 33].flatMap((y) => put3(hoop(25, 2), [0, y, 0], [90, 0, 0])),
+          ...spread3(12, (i, a) =>
+            tube(
+              [
+                [Math.sin(a * D2) * 26, 3, Math.cos(a * D2) * 26],
+                [Math.sin((a + 15) * D2) * 26, 32, Math.cos((a + 15) * D2) * 26],
+              ],
+              0.8,
+              6,
+            ),
+          ),
+        ]),
+      ],
+    ],
+    crown: [
+      'Crown',
+      'Carnival',
+      () => [
+        gr('Crown', '#f5b921', [
+          ...mesh2(40, 1, (u, v) => {
+            const a = u * 2 * Math.PI,
+              y = v ? 24 + 12 * Math.abs(((u * 8) % 1) * 2 - 1) : 0,
+              r = 22 + v * 4;
+            return [Math.sin(a) * r, y, Math.cos(a) * r];
+          }),
+          ...mesh2(40, 1, (u, v) => {
+            const a = -u * 2 * Math.PI,
+              y = v ? 24 + 12 * Math.abs(((u * 8) % 1) * 2 - 1) : 0,
+              r = 20.5 + v * 4;
+            return [Math.sin(a) * r, y, Math.cos(a) * r];
+          }),
+          ...put3(hoop(22, 2.5), [0, 3, 0], [90, 0, 0]),
+        ]),
+        gr('Velvet', '#a5122c', put3(ball(20, 20, 10), [0, 15, 0], [0, 0, 0], [1, 0.7, 1])),
+        gr(
+          'Stones',
+          '#e8143c',
+          spread3(8, (i, a) => put3(ball(2.7, 9, 6), [Math.sin(a * D2) * 26.5, 37, Math.cos(a * D2) * 26.5])),
+          { e: 1 },
+        ),
+      ],
+    ],
+    confetti: [
+      'Confetti',
+      'Carnival',
+      () => {
+        const R = rngOf('confetti');
+        return bulbs.map((c, q) =>
+          gr(
+            'Colour ' + (q + 1),
+            c,
+            Array.from({ length: 13 }, () => {
+              const r = Math.sqrt(R()) * 55,
+                a = R() * 6.3;
+              return put3(slab(5, 0.8, 3), [Math.cos(a) * r, 1 + R() * 5, Math.sin(a) * r], [R() * 60 - 30, R() * 360, R() * 60 - 30]);
+            }).flat(),
+          ),
+        );
+      },
+    ],
+    'disco-ball': [
+      'Disco ball',
+      'New Year',
+      () => {
+        const A = [],
+          B = [],
+          C = [];
+        for (let j = 1; j < 12; j++) {
+          const t = (j / 12) * Math.PI,
+            n = Math.max(6, Math.round(Math.sin(t) * 26));
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * 360,
+              q = put3(put3(slab(5, 5, 1.5), [0, -2.5, 23]), [0, 0, 0], [t / D2 - 90, a, 0]);
+            [A, B, C][(i * 7 + j * 5) % 3].push(...q);
+          }
+        }
+        const up = (T) => put3(T, [0, 25, 0]);
+        return [
+          gr('Mirrors 1', '#dfe8f2', up(A)),
+          gr('Mirrors 2', '#9fb4c8', up(B)),
+          gr('Mirrors 3', '#ffffff', up(C), { e: 1 }),
+          gr('Core', '#3b4652', up(ball(22.5))),
+        ];
+      },
+    ],
+    champagne: [
+      'Champagne',
+      'New Year',
+      () => [
+        gr(
+          'Bottle',
+          '#12442a',
+          lathe(
+            [
+              [0, 0],
+              [13, 0],
+              [14, 2],
+              [14, 34],
+              [12, 42],
+              [6, 50],
+              [5.5, 52],
+            ],
+            24,
+          ),
+        ),
+        gr(
+          'Foil',
+          '#f0b323',
+          lathe(
+            [
+              [6.2, 48],
+              [6.2, 64],
+              [7, 66],
+              [6, 70],
+              [0, 71],
+            ],
+            20,
+          ),
+        ),
+        gr(
+          'Label',
+          '#f7efd8',
+          put3(
+            lathe(
+              [
+                [14.3, 0],
+                [14.3, 17],
+              ],
+              24,
+            ),
+            [0, 10, 0],
+          ),
+        ),
+      ],
+    ],
+    rocket: [
+      'Firework rocket',
+      'New Year',
+      () => [
+        gr('Rocket', '#1f49d8', put3(cyl(8, 8, 34), [0, 24, 0])),
+        gr('Tip', '#e8143c', put3(cone(10.5, 18), [0, 58, 0])),
+        gr(
+          'Bands',
+          '#ffd23c',
+          [30, 41, 52].flatMap((y) => put3(hoop(8, 1.5), [0, y, 0], [90, 0, 0])),
+        ),
+        gr('Stick', '#9c6b3b', put3(slab(2.6, 58, 2.6), [6, 0, -8])),
+      ],
+    ],
+    burst: [
+      'Fireworks',
+      'New Year',
+      () =>
+        ['#ffd23c', '#ff4f8b', '#4fd2ff'].map((c, q) =>
+          gr(
+            'Sparks ' + (q + 1),
+            c,
+            Array.from({ length: 14 }, (_, i) => {
+              const k = i * 3 + q,
+                y = 1 - (2 * (k + 0.5)) / 42,
+                r = Math.sqrt(1 - y * y),
+                a = k * 2.4,
+                d = [Math.cos(a) * r, y, Math.sin(a) * r],
+                L = 27 + (k % 3) * 6;
+              return [
+                ...tube(
+                  [d.map((v) => v * 10), d.map((v) => v * L)].map((p) => [p[0], p[1] + 42, p[2]]),
+                  0.9,
+                  6,
+                ),
+                ...put3(ball(2.3, 8, 6), [d[0] * L, d[1] * L + 42, d[2] * L]),
+              ];
+            }).flat(),
+            { e: 1 },
+          ),
+        ),
+    ],
+    clock: [
+      'Clock',
+      'New Year',
+      () => [
+        gr('Frame', '#f0b323', [...put3(put3(cyl(27, 27, 6, 36), [0, 0, 0], [90, 0, 0]), [0, 28, -3])]),
+        gr('Face', '#fbf8ee', put3(put3(cyl(23.5, 23.5, 1, 36), [0, 0, 0], [90, 0, 0]), [0, 28, 3])),
+        gr('Hands', '#1b1d22', [
+          ...put3(slab(2, 19, 1.5), [0, 28, 4.8]),
+          ...put3(slab(2.4, 13, 1.5), [0, 28, 4.8], [0, 0, 8]),
+          ...spread3(12, (i, a) => put3(slab(1.5, 4, 1), [Math.sin(a * D2) * 18, 28 + Math.cos(a * D2) * 18, 4.3], [0, 0, -a])),
+        ]),
+      ],
+    ],
+    heart: ['Heart', 'Love and Easter', () => [gr('Heart', '#e8143c', puffy(SHAPES.heart[1](), 46, 14))]],
+    rose: [
+      'Rose',
+      'Love and Easter',
+      () => [
+        gr('Flower', '#d81836', [
+          ...put3(ball(5, 10, 8), [0, 54, 0]),
+          ...[0, 1, 2].flatMap((j) =>
+            spread3(3 + j, (i, a) =>
+              put3(
+                put3(ball(7 + j * 1.5, 10, 8), [0, 0, 0], [0, 0, 0], [1, 1.1, 0.28]),
+                [Math.sin((a + j * 40) * D2) * (4 + j * 3.5), 53 - j * 1.8, Math.cos((a + j * 40) * D2) * (4 + j * 3.5)],
+                [14 + j * 10, a + j * 40, 0],
+              ),
+            ),
+          ),
+        ]),
+        gr('Stem', '#2c7a35', [
+          ...tube(
+            [
+              [0, 0, 0],
+              [1, 22, 0],
+              [0, 47, 0],
+            ],
+            1.7,
+            8,
+          ),
+          ...put3(cutOut(LEAF, 18, 18, 1.2, 40), [0, 14, 0], [0, 20, -55]),
+          ...put3(cutOut(LEAF, 18, 18, 1.2, 40), [0, 22, 0], [0, -20, 55]),
+        ]),
+      ],
+    ],
+    egg: [
+      'Easter egg',
+      'Love and Easter',
+      () => {
+        const P = Array.from({ length: 15 }, (_, i) => {
+          const a = (i / 14) * Math.PI;
+          return [Math.sin(a) * 17 * (1 - 0.13 * -Math.cos(a)), 24 - Math.cos(a) * 24];
+        });
+        return [
+          gr('Egg', '#ff8fc3', lathe(P, 26)),
+          ...[
+            ['#fff07a', 14],
+            ['#7ad7ff', 24],
+            ['#a8f08a', 34],
+          ].map(([c, y], q) => gr('Stripe ' + (q + 1), c, put3(hoop([15.7, 16.9, 14.2][q], 1.7, 1, 30), [0, y, 0], [90, 0, 0]))),
+        ];
+      },
+    ],
+    'bunny-ears': [
+      'Bunny ears',
+      'Love and Easter',
+      () => [
+        gr(
+          'Ears',
+          '#f4f0ee',
+          [-1, 1].flatMap((s) => put3(ball(13, 16, 12), [s * 13, 34, 0], [0, 0, -s * 11], [0.72, 2.5, 0.35])),
+        ),
+        gr(
+          'Inside',
+          '#ff9fb8',
+          [-1, 1].flatMap((s) => put3(ball(9, 14, 10), [s * 13, 33, 2.7], [0, 0, -s * 11], [0.62, 2.7, 0.26])),
+        ),
+        gr('Band', '#f4f0ee', put3(hoop(20, 2.5, 0.5), [0, 0, 0], [0, 0, 0], [1, 0.5, 1])),
+      ],
+    ],
+    balloons: [
+      'Balloons',
+      'Party',
+      () => {
+        const L = [
+          ['#e8143c', -17, 62, 0],
+          ['#ffd23c', 15, 68, 4],
+          ['#2f7bff', 0, 86, -7],
+          ['#19b56b', 3, 56, 14],
+        ];
+        return [
+          ...L.map(([c, x, y, z], i) => gr('Balloon ' + (i + 1), c, balloon(x, y, z, 14))),
+          gr(
+            'Strings',
+            '#e9ecea',
+            L.flatMap(([, x, y, z]) =>
+              tube(
+                [
+                  [0, 0, 0],
+                  [x * 0.6, y * 0.5, z * 0.6],
+                  [x, y - 17, z],
+                ],
+                0.6,
+                5,
+              ),
+            ),
+          ),
+        ];
+      },
+    ],
+    cake: [
+      'Birthday cake',
+      'Party',
+      () => [
+        gr('Cake', '#8a4b26', [...cyl(30, 30, 18, 30), ...put3(cyl(20, 20, 15, 30), [0, 19, 0])]),
+        gr('Icing', '#ffd9e8', [
+          ...put3(
+            lathe(
+              [
+                [0, 0],
+                [31, 0],
+                [32, 3],
+                [30, 6],
+                [0, 6],
+              ],
+              36,
+              (a) => 1 + 0.03 * Math.sin(a * 12),
+            ),
+            [0, 14, 0],
+          ),
+          ...put3(
+            lathe(
+              [
+                [0, 0],
+                [21, 0],
+                [22, 3],
+                [20, 6],
+                [0, 6],
+              ],
+              36,
+              (a) => 1 + 0.04 * Math.sin(a * 9),
+            ),
+            [0, 30, 0],
+          ),
+        ]),
+        gr(
+          'Candles',
+          '#2f9bff',
+          spread3(5, (i, a) => put3(cyl(1.6, 1.6, 12, 8), [Math.sin(a * D2) * 12, 35, Math.cos(a * D2) * 12])),
+        ),
+        gr(
+          'Flames',
+          '#ffb01f',
+          spread3(5, (i, a) => put3(ball(2.1, 8, 6), [Math.sin(a * D2) * 12, 50, Math.cos(a * D2) * 12], [0, 0, 0], [1, 1.7, 1])),
+          { e: 1 },
+        ),
+      ],
+    ],
+    'party-hat': [
+      'Party hat',
+      'Party',
+      () => [
+        gr('Hat', '#2f7bff', cone(19, 50, 26)),
+        gr(
+          'Stripes',
+          '#ffd23c',
+          [
+            [4, 17.8],
+            [17, 12.7],
+            [30, 7.7],
+          ].flatMap(([y, r]) => put3(hoop(r, 1.5), [0, y, 0], [90, 0, 0])),
+        ),
+        gr('Pompom', '#ff4f8b', put3(ball(6), [0, 51, 0])),
+      ],
+    ],
+    bunting: [
+      'Little flags',
+      'Party',
+      () => {
+        const P = arcOf(30, (t) => [(t - 0.5) * 160, 32 - Math.sin(t * Math.PI) * 13, 0]);
+        return [
+          gr('Rope', '#f0ead8', tube(P, 0.9, 6)),
+          ...['#e8143c', '#ffd23c', '#2f7bff', '#19b56b'].map((c, q) =>
+            gr(
+              'Flags ' + (q + 1),
+              c,
+              P.filter((_, i) => i % 3 === 1).flatMap((p, i) =>
+                i % 4 === q ? put3(cutOut('M-1 -1H1V1L0 .4L-1 1Z', 13, 17, 1, 30), [p[0], p[1] - 17.5, 0]) : [],
+              ),
+            ),
+          ),
+        ];
+      },
+    ],
+    campfire: [
+      'Campfire',
+      'Party',
+      () => [
+        gr(
+          'Wood',
+          '#6b4423',
+          spread3(6, (i, a) =>
+            put3(
+              tube(
+                [
+                  [0, 4, 20],
+                  [0, 17, 2],
+                ],
+                4,
+                8,
+              ),
+              [0, 0, 0],
+              [0, a, 0],
+            ),
+          ),
+        ),
+        gr(
+          'Fire',
+          '#ff7a1a',
+          [
+            ...lathe(
+              [
+                [0, 6],
+                [13, 8],
+                [15, 18],
+                [8, 32],
+                [0, 52],
+              ],
+              14,
+              (a) => 1 + 0.16 * Math.sin(a * 5),
+            ),
+            ...[-9, 9].flatMap((x) =>
+              put3(
+                lathe(
+                  [
+                    [0, 0],
+                    [6, 6],
+                    [0, 26],
+                  ],
+                  10,
+                ),
+                [x, 10, 3],
+              ),
+            ),
+          ],
+          { e: 1 },
+        ),
+        gr(
+          'Bright fire',
+          '#ffd84a',
+          put3(
+            lathe(
+              [
+                [0, 0],
+                [8, 7],
+                [0, 27],
+              ],
+              12,
+            ),
+            [0, 9, 9],
+          ),
+          { e: 1 },
+        ),
+      ],
+    ],
+    'straw-hat': [
+      'Straw hat',
+      'Party',
+      () => [
+        gr(
+          'Straw',
+          '#e3bd62',
+          lathe(
+            [
+              [0, 1],
+              [40, 4],
+              [41, 6],
+              [21, 4],
+              [20, 20],
+              [15, 26],
+              [0, 28],
+            ],
+            32,
+          ),
+        ),
+        gr(
+          'Band',
+          '#c8102e',
+          put3(
+            lathe(
+              [
+                [21.4, 0],
+                [21, 7],
+              ],
+              32,
+            ),
+            [0, 5, 0],
+          ),
+        ),
+      ],
+    ],
+    football: [
+      'Football',
+      'Party',
+      () => {
+        const g = (1 + 5 ** 0.5) / 2,
+          V = [0, 1, 2].flatMap((k) =>
+            [
+              [1, 1],
+              [1, -1],
+              [-1, 1],
+              [-1, -1],
+            ].map(([a, b]) => {
+              const v = [0, 0, 0];
+              v[(k + 1) % 3] = a;
+              v[(k + 2) % 3] = b * g;
+              return V3.unit(v);
+            }),
+          );
+        return [
+          gr('Ball', '#f7f7f4', put3(ball(22, 26, 16), [0, 22, 0])),
+          gr(
+            'Patches',
+            '#1b1d22',
+            V.flatMap((v) => {
+              const a = Math.atan2(v[0], v[2]) / D2,
+                b = -Math.asin(v[1]) / D2;
+              return put3(put3(cutOut(ngon(5), 15, 15, 1.2, 30), [0, -7.5, 21]), [0, 22, 0], [b, a, 0]);
+            }),
+          ),
+        ];
+      },
+    ],
+    trophy: [
+      'Trophy',
+      'Party',
+      () => [
+        gr('Cup', '#f5b921', [
+          ...lathe(
+            [
+              [0, 14],
+              [5, 14],
+              [4, 24],
+              [12, 30],
+              [18, 42],
+              [20, 60],
+              [18, 60],
+              [15, 44],
+              [0, 36],
+            ],
+            28,
+          ),
+          ...[-1, 1].flatMap((s) => put3(hoop(9, 2, 0.6), [s * 19, 47, 0], [0, 0, s > 0 ? -108 : 72])),
+        ]),
+        gr('Foot', '#2b2320', slab(24, 14, 24)),
+      ],
+    ],
+    palm: [
+      'Palm tree',
+      'Nature',
+      () => [
+        gr(
+          'Trunk',
+          '#8a6236',
+          tube(
+            arcOf(9, (t) => [t * t * 14, t * 74, 0]),
+            (t) => 6 - t * 2.5,
+            10,
+          ),
+        ),
+        gr(
+          'Leaves',
+          '#2c9a45',
+          spread3(8, (i, a) =>
+            put3(put3(cutOut(LEAF, 46, 46, 1.5, 40), [0, 0, 0], [0, 0, 0], [0.6, 1, 1]), [14, 73, 0], [62 + (i % 2) * 26, a, 0]),
+          ),
+        ),
+        gr(
+          'Coconuts',
+          '#5a3a1e',
+          [
+            [10, 70, 6],
+            [18, 70, 4],
+            [13, 69, -6],
+          ].flatMap((p) => put3(ball(4.5, 10, 7), p)),
+        ),
+      ],
+    ],
+    cactus: [
+      'Cactus',
+      'Nature',
+      () => [
+        gr('Cactus', '#3f8f45', [
+          ...tube(
+            [
+              [0, 2, 0],
+              [0, 30, 0],
+              [0, 60, 0],
+            ],
+            9,
+            14,
+          ),
+          ...tube(
+            [
+              [0, 24, 0],
+              [17, 25, 0],
+              [20, 30, 0],
+              [20, 44, 0],
+            ],
+            5.5,
+            10,
+          ),
+          ...tube(
+            [
+              [0, 32, 0],
+              [-15, 33, 0],
+              [-18, 38, 0],
+              [-18, 50, 0],
+            ],
+            5,
+            10,
+          ),
+        ]),
+        gr('Flower', '#ff5fa2', put3(five(8, 0.5, 5), [0, 62, 0])),
+      ],
+    ],
+    flower: [
+      'Flower',
+      'Nature',
+      () => [
+        gr(
+          'Petals',
+          '#ff6fb0',
+          put3(
+            spread3(8, (i, a) => put3(ball(8, 12, 8), [Math.cos(a * D2) * 13, Math.sin(a * D2) * 13, 0], [0, 0, a], [1.15, 0.62, 0.35])),
+            [0, 44, 0],
+          ),
+        ),
+        gr('Middle', '#ffd23c', put3(ball(7), [0, 44, 1.5], [0, 0, 0], [1, 1, 0.6])),
+        gr('Stem', '#2c8a3a', [
+          ...tube(
+            [
+              [0, 0, 0],
+              [0, 40, -1],
+            ],
+            1.9,
+            8,
+          ),
+          ...put3(cutOut(LEAF, 20, 20, 1.5, 40), [0, 10, 0], [0, 0, -50]),
+        ]),
+      ],
+    ],
+    sunglasses: [
+      'Sunglasses',
+      'Nature',
+      () => [
+        gr(
+          'Glass',
+          '#14181f',
+          [-1, 1].flatMap((s) => put3(put3(cyl(14, 14, 3, 26), [0, 0, 0], [90, 0, 0]), [s * 17, 15, 0])),
+        ),
+        gr('Frame', '#ff4f1a', [
+          ...[-1, 1].flatMap((s) => [
+            ...put3(hoop(14, 2.3), [s * 17, 15, 1.5]),
+            ...tube(
+              [
+                [s * 31, 18, 1],
+                [s * 32, 18, -26],
+                [s * 32, 13, -34],
+              ],
+              1.8,
+              8,
+            ),
+          ]),
+          ...tube(
+            [
+              [-5, 18, 1.5],
+              [0, 20, 2],
+              [5, 18, 1.5],
+            ],
+            2,
+            8,
+          ),
+        ]),
+      ],
+    ],
+    spikes: [
+      'Spikes',
+      'Army',
+      () => [
+        gr(
+          'Spikes',
+          '#c4ccd2',
+          [-2, -1, 0, 1, 2].flatMap((i) => put3(cone(6, 26, 10), [i * 16, 3, 0])),
+        ),
+        gr('Base', '#4a5258', slab(82, 5, 14)),
+      ],
+    ],
+    sandbags: [
+      'Sandbags',
+      'Army',
+      () => [
+        gr(
+          'Bags',
+          '#b39a68',
+          [
+            [-26, 0, 0],
+            [0, 0, 0],
+            [26, 0, 0],
+            [-13, 10, 0],
+            [13, 10, 0],
+            [0, 20, 0],
+          ].flatMap(([x, y]) => put3(ball(13, 14, 9), [x, y + 6, 0], [0, 0, 0], [1.08, 0.5, 0.76])),
+        ),
+      ],
+    ],
+    'ammo-box': [
+      'Ammo box',
+      'Army',
+      () => [
+        gr('Box', '#55613a', [...slab(48, 24, 26), ...put3(slab(50, 5, 28), [0, 22, 0])]),
+        gr('Metal', '#8f9698', [...[-14, 14].flatMap((x) => put3(slab(4, 8, 2), [x, 17, 14])), ...put3(hoop(7, 1.3, 0.5), [0, 27, 0])]),
+        gr('Letters', '#f2d64a', put3(textMesh('AMMO', 1, 11, 1), [0, 5, 13.2])),
+      ],
+    ],
+    antenna: [
+      'Antenna',
+      'Army',
+      () => [
+        gr('Antenna', '#2b3034', [
+          ...cyl(5, 4, 8),
+          ...tube(
+            [
+              [0, 6, 0],
+              [0, 50, 0],
+              [2, 100, -3],
+            ],
+            (t) => 1.4 - t * 0.7,
+            6,
+          ),
+        ]),
+        gr('Tip', '#ff3b30', put3(ball(3), [2, 101, -3]), { e: 1 }),
+      ],
+    ],
+    siren: [
+      'Siren',
+      'Army',
+      () => [
+        gr(
+          'Light',
+          '#ff8a00',
+          lathe([
+            [0, 5],
+            [12, 5],
+            [12, 20],
+            [9, 26],
+            [0, 28],
+          ]),
+          { e: 1 },
+        ),
+        gr('Base', '#2b3034', cyl(15, 13, 6)),
+      ],
+    ],
+    horns: [
+      'Horns',
+      'Army',
+      () => [
+        gr(
+          'Horns',
+          '#e8dfc8',
+          [-1, 1].flatMap((s) =>
+            tube(
+              arcOf(10, (t) => [s * (6 + Math.sin(t * 1.9) * 30), 6 + t * t * 36, t * 10]),
+              (t) => 8 * (1 - t) + 0.8,
+              12,
+            ),
+          ),
+        ),
+        gr('Base', '#3b2a1c', put3(ball(11), [0, 5, 0], [0, 0, 0], [1.3, 0.7, 1])),
+      ],
+    ],
+    wing: [
+      'Wing',
+      'Army',
+      () => [
+        gr('Wing', '#c8102e', [...put3(slab(110, 3.5, 24), [0, 26, 0], [-8, 0, 0])]),
+        gr(
+          'Holders',
+          '#2b3034',
+          [-38, 38].flatMap((x) => put3(slab(4, 28, 14), [x, 0, 0])),
+        ),
+      ],
+    ],
+    exhaust: [
+      'Exhaust pipes',
+      'Army',
+      () => [
+        gr(
+          'Pipes',
+          '#b7bfc5',
+          [-9, 9].flatMap((x) =>
+            put3(
+              lathe(
+                [
+                  [0, 0],
+                  [6, 0],
+                  [6, 34],
+                  [7.5, 36],
+                  [7.5, 42],
+                  [5.5, 42],
+                  [5.5, 20],
+                  [0, 20],
+                ],
+                18,
+              ),
+              [x, 0, 0],
+              [-14, 0, 0],
+            ),
+          ),
+        ),
+        gr('Base', '#3a4146', slab(36, 6, 16)),
+      ],
+    ],
+    sword: [
+      'Sword',
+      'Army',
+      () => [
+        gr('Blade', '#d5dde3', cutOut('M-.09 .52V-.82L0 -1L.09 -.82V.52Z', 96, 96, 3)),
+        gr('Handle', '#f0b323', [...put3(slab(26, 4.5, 6), [0, 20, 0]), ...put3(ball(4), [0, 2, 0])]),
+        gr('Grip', '#3b2a1c', put3(cyl(2.6, 2.6, 17), [0, 3.5, 0])),
+      ],
+    ],
+    cube: ['Cube', 'Basic shapes', () => [gr('Cube', '#2f7bff', slab(40, 40, 40))]],
+    sphere: ['Sphere', 'Basic shapes', () => [gr('Sphere', '#2f7bff', put3(ball(22, 32, 20), [0, 22, 0]))]],
+    cylinder: ['Cylinder', 'Basic shapes', () => [gr('Cylinder', '#2f7bff', cyl(20, 20, 40, 32))]],
+    cone: ['Cone', 'Basic shapes', () => [gr('Cone', '#2f7bff', cone(22, 44, 32))]],
+    ring: ['Ring', 'Basic shapes', () => [gr('Ring', '#2f7bff', put3(hoop(18, 5), [0, 23, 0]))]],
+    pyramid: ['Pyramid', 'Basic shapes', () => [gr('Pyramid', '#2f7bff', put3(cone(28, 38, 4), [0, 0, 0], [0, 45, 0]))]],
+    plate: ['Plate', 'Basic shapes', () => [gr('Plate', '#2f7bff', slab(60, 4, 40))]],
+    pipe: [
+      'Pipe',
+      'Basic shapes',
+      () => [
+        gr(
+          'Pipe',
+          '#2f7bff',
+          lathe(
+            [
+              [14, 0],
+              [18, 0],
+              [18, 44],
+              [14, 44],
+              [14, 0],
+            ],
+            28,
+          ),
+        ),
+      ],
+    ],
+  };
+  const SHELF3 = [
+      'Christmas',
+      'Halloween',
+      'Carnival',
+      'New Year',
+      'Love and Easter',
+      'Party',
+      'Nature',
+      'Army',
+      'Basic shapes',
+      'Shapes and icons',
+      'Trees of the map',
+      'Boxes and game items',
+    ],
+    TREES = { 4: 'Bush', 11: 'Big tree', 17: 'Small bush' };
+  function puffy(path, w, d) {
+    return cutOut(path, w, w, d, 70).map((t) => ({
+      ...t,
+      v: t.v.map((p) => {
+        const r = Math.min(1, Math.hypot(p[0], p[1] - w / 2) / (w / 2));
+        return [p[0], p[1], p[2] * (1.15 - 0.6 * r * r)];
+      }),
+    }));
+  }
+  function textPic(t, font) {
+    const f = FNT[font]?.[1] ?? FNT[0][1];
+    meter.font = f;
+    const m = meter.measureText(t),
+      w = Math.max(20, Math.ceil(m.width) + 24),
+      c = mk(w, 130),
+      x = c.getContext('2d');
+    x.font = f;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText(t, w / 2, 69);
+    const d = x.getImageData(0, 0, w, 130).data;
+    let a = 130,
+      b = 0;
+    for (let i = 3; i < d.length; i += 4)
+      if (d[i] > 90) {
+        const y = ((i >> 2) / w) | 0;
+        a = Math.min(a, y);
+        b = Math.max(b, y);
+      }
+    if (b <= a) return c;
+    const o = mk(w, b - a + 7);
+    o.getContext('2d').drawImage(c, 0, 3 - a);
+    return o;
+  }
+  function textMesh(t, font, h, d) {
+    const c = textPic(t, font);
+    return thick(c, (c.width * h) / c.height, h, d, clamp(t.length * 34, 70, 200));
+  }
+  /* what an object is made of: groups with a colour or a picture. null while a game picture is still loading */
+  const made = new Map(),
+    waiting = new Map(),
+    treeBase = {};
+  const later = (key, f) => {
+      if (!waiting.has(key))
+        waiting.set(
+          key,
+          f().then(
+            () => {
+              paint3();
+              cardSoon();
+            },
+            (e) => console.warn(e),
+          ),
+        );
+      return null;
+    },
+    treesReady = () =>
+      Promise.all(
+        Object.keys(TREES).map(async (i) => {
+          treeBase[i] ??= canvasOf(await gameImg(GAME.map.x[i][0]));
+        }),
+      );
+  const data3 = (T) => softData(T.map((t) => triOf(t.v, t.uv)));
+  function modelOf(s, d = 8, p = null) {
+    if (s.k === 'tree') {
+      if (!treeBase[s.i]) return later('trees', treesReady);
+      const c = treePic(s.i, p?.TR?.[s.i]),
+        h = 74,
+        w = (h * c.width) / c.height,
+        key = 'tree' + w;
+      if (!made.has(key))
+        made.set(
+          key,
+          [0, 90].flatMap((a) => {
+            const f = put3(
+              [
+                tri([-w / 2, 0, 0], [w / 2, 0, 0], [w / 2, h, 0], [0, 256], [256, 256], [256, 0]),
+                tri([-w / 2, 0, 0], [w / 2, h, 0], [-w / 2, h, 0], [0, 256], [256, 0], [0, 0]),
+              ],
+              [0, 0, 0],
+              [0, a, 0],
+            );
+            return [...f, ...f.map(flip)];
+          }),
+        );
+      const T = made.get(key);
+      return [{ n: 'Tree', c: '#ffffff', v: (T.data ??= data3(T)), img: c, own: 1, cut: 1, e: 1, key: 'tree' + s.i + c.no }];
+    }
+    if (s.k === 'box') {
+      const v = shapeOf(hashOf(s.b));
+      const o = new Float32Array(v);
+      for (let i = 0; i < o.length; i += 8) {
+        o[i] *= 24;
+        o[i + 1] = o[i + 1] * 24 + 24;
+        o[i + 2] *= 24;
+      }
+      const c = compose(s.b, 512);
+      return [{ n: 'Box', c: '#ffffff', v: o, img: c, own: 1, key: 'box' + s.b }];
+    }
+    const key = JSON.stringify(s) + (['text', 'shape', 'icon', 'pic'].includes(s.k) ? d : '');
+    if (made.has(key)) return made.get(key);
+    let g = null;
+    if (s.k === 'set') g = PROPS[s.m][2]();
+    if (s.k === 'text') g = [gr('Letters', '#ffd23c', textMesh(s.t || ' ', s.f, 30, d))];
+    if (s.k === 'shape') g = [gr('Shape', '#ffd23c', cutOut(SHAPES[s.s][1](), 44, 44, d))];
+    if (s.k === 'icon' || s.k === 'pic') {
+      const c = s.k === 'icon' ? inkPic((x) => ICON[s.s](x, '#ffb400'), 256) : PIX[s.i];
+      if (!c) return null;
+      const q = 48 / Math.max(c.width, c.height);
+      g = [{ n: 'Picture', c: '#ffffff', T: thick(c, c.width * q, c.height * q, d), img: solidPic(c), own: 1, key: 'pic' + key }];
+    }
+    if (s.k === 'item') {
+      const v = GAME.i[s.n]?.[s.v];
+      if (!v) return null;
+      const im = `item${v[2]}`;
+      if (!later[im])
+        return later(im, async () => {
+          later[im] = canvasOf(await gameImg(v[2]));
+        });
+      const G = geoOf(v[1]),
+        k = 60 / Math.max(...G.high.map((q, i) => q - G.low[i])),
+        m = [(G.low[0] + G.high[0]) / 2, G.low[1], (G.low[2] + G.high[2]) / 2];
+      g = [
+        {
+          n: 'Item',
+          c: '#ffffff',
+          T: G.parts.flatMap((p) => p.tri.map((t) => ({ v: t.v.map((q) => q.map((z, i) => (z - m[i]) * k)), uv: t.uv }))),
+          img: later[im],
+          own: 1,
+          key: im,
+        },
+      ];
+    }
+    if (s.k === 'glb')
+      g = s.p.map((q, i) => ({
+        n: q.n || 'Part ' + (i + 1),
+        c: q.c,
+        v: MESH[q.m],
+        img: q.i ? PIX[q.i] : null,
+        own: q.i ? 1 : 0,
+        key: 'glb' + q.i,
+        e: q.e,
+        cut: q.a,
+      }));
+    for (const q of g) q.v ??= data3(q.T);
+    if (made.size > 140) made.delete(made.keys().next().value);
+    made.set(key, g);
+    return g;
+  }
+  /* the tank under the objects: where is its surface */
+  const geoFor = (on) => (on === 't' ? GAME.t[garage.t][garage.tv][1] : GAME.h[garage.h][garage.hv][1]);
+  function sizeOfGeo(h) {
+    const g = geoOf(h);
+    return (g.span ??= (() => {
+      const V = g.parts.flatMap((p) => p.tri.flatMap((t) => t.v)),
+        w = Math.max(-g.low[0], g.high[0]),
+        W = V.filter((v) => Math.abs(v[0]) > w * 0.4);
+      return { x: w, z0: Math.min(...W.map((v) => v[2])), z1: Math.max(...W.map((v) => v[2])), top: g.high[1] };
+    })());
+  }
+  function topAt(h, x, z) {
+    let best = null;
+    for (const p of geoOf(h).parts)
+      for (const t of p.tri) {
+        const [a, b, c] = t.v,
+          d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+        if (Math.abs(d) < 1e-6) continue;
+        const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d,
+          v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+        if (u < -0.001 || v < -0.001 || u + v > 1.001) continue;
+        const y = u * a[1] + v * b[1] + (1 - u - v) * c[1];
+        if (best === null || y > best) best = y;
+      }
+    return best;
+  }
+  function seatOf(o) {
+    // another turret or hull has another shape: the object keeps its place on it
+    const now = geoFor(o.on);
+    if (o.at === now || !GAME.mod[o.at]) return [o.x, o.y, o.z];
+    const a = sizeOfGeo(o.at),
+      b = sizeOfGeo(now),
+      z = (o.z / (o.z > 0 ? a.z1 || 1 : -a.z0 || 1)) * (o.z > 0 ? b.z1 : -b.z0),
+      x = (o.x / a.x) * b.x,
+      t = topAt(o.at, o.x, o.z),
+      u = topAt(now, x, z);
+    return [x, t !== null && u !== null ? o.y - t + u : (o.y * b.top) / a.top, z];
+  }
+  const settle = (o) => {
+    [o.x, o.y, o.z] = seatOf(o).map((v) => r1(v, 10));
+    o.at = geoFor(o.on);
+    return o;
+  };
+  const spotAt = (on, fx, fz) => {
+    const h = geoFor(on),
+      s = sizeOfGeo(h),
+      x = fx * s.x,
+      z = fz * (fz > 0 ? s.z1 : -s.z0);
+    return { on, at: h, x, y: topAt(h, x, z) ?? s.top * 0.6, z };
+  };
+  const OBJ0 = () => ({
+      id: '',
+      name: '',
+      s: { k: 'set', m: 'cube' },
+      on: 'h',
+      at: '',
+      x: 0,
+      y: 0,
+      z: 0,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      sc: 100,
+      sx: 100,
+      sy: 100,
+      sz: 100,
+      d: 8,
+      c: {},
+      m: { ...mat0(), t: 'own' },
+      hide: false,
+      lock: false,
+    }),
+    nid = () => 'o' + Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 6);
+  const thing = (s, on, fx, fz, o = {}) => settle({ ...OBJ0(), id: nid(), name: nameOf3(s), s, ...spotAt(on, fx, fz), ...o }),
+    nameOf3 = (s) =>
+      s.k === 'set'
+        ? PROPS[s.m][0]
+        : s.k === 'text'
+          ? s.t
+          : s.k === 'shape'
+            ? SHAPES[s.s][0]
+            : s.k === 'icon'
+              ? iconName(s.s)
+              : s.k === 'tree'
+                ? TREES[s.i]
+                : s.k === 'box'
+                  ? NAME[s.b] + ' box'
+                  : s.k === 'item'
+                    ? s.n
+                    : s.k === 'pic'
+                      ? '3D picture'
+                      : '3D model';
+  /* ready triangles of all objects, with their picture */
+  const flatCol = new Map(),
+    colPic = (c) => {
+      if (!flatCol.has(c)) {
+        const o = mk(4),
+          x = o.getContext('2d');
+        x.fillStyle = c;
+        x.fillRect(0, 0, 4, 4);
+        flatCol.set(c, o);
+      }
+      return flatCol.get(c);
+    },
+    tintPic = new Map(),
+    wallPic = new Map();
+  function skinOf(q, i, o) {
+    const col = o.c[i] ?? q.c;
+    if (o.m.t !== 'own') {
+      const key = 'w' + JSON.stringify(o.m);
+      if (!wallPic.has(key)) {
+        if (wallPic.size > 20) wallPic.clear();
+        const s = matOf(o.m),
+          c = mk(256);
+        c.getContext('2d').drawImage(s, 0, 0, 256, 256);
+        wallPic.set(key, c);
+      }
+      return { c: wallPic.get(key), key, wall: 1 };
+    }
+    if (!q.img) return { c: colPic(col), key: col };
+    if (!o.c[i]) return { c: q.img, key: q.key };
+    const key = q.key + col;
+    if (!tintPic.has(key)) {
+      if (tintPic.size > 20) tintPic.clear();
+      const c = mk(q.img.width, q.img.height),
+        x = c.getContext('2d');
+      x.drawImage(q.img, 0, 0);
+      x.globalCompositeOperation = 'color';
+      x.fillStyle = col;
+      x.fillRect(0, 0, c.width, c.height);
+      x.globalCompositeOperation = 'destination-in';
+      x.drawImage(q.img, 0, 0);
+      tintPic.set(key, c);
+    }
+    return { c: tintPic.get(key), key };
+  }
+  const baked = new Map();
+  function bakeObj(o, p) {
+    const G = modelOf(o.s, o.d, p);
+    if (!G) return null;
+    const at = seatOf(o),
+      key = JSON.stringify([o.id, at, o.rx, o.ry, o.rz, o.sc, o.sx, o.sy, o.sz, o.c, o.m, o.s, o.d]) + G.map((q) => q.key ?? '').join(),
+      h = baked.get(o.id);
+    if (h?.key === key) return h.v;
+    const R = rotM(o.rx, o.ry, o.rz),
+      S = [o.sx, o.sy, o.sz].map((v) => (v * o.sc) / 1e4),
+      neg = S[0] * S[1] * S[2] < 0;
+    const v = G.map((q, i) => {
+      const k = skinOf(q, i, o),
+        a = q.v,
+        n = new Float32Array(a.length),
+        u = (110 * o.m.sc) / 100;
+      for (let f = 0; f < a.length; f += 24)
+        for (let j = 0; j < 3; j++) {
+          const e = f + j * 8,
+            w = f + (neg && j ? 3 - j : j) * 8,
+            x = a[e] * S[0],
+            y = a[e + 1] * S[1],
+            z = a[e + 2] * S[2],
+            P = by3(R, [x, y, z]),
+            N = V3.unit(by3(R, [a[e + 3] / S[0], a[e + 4] / S[1], a[e + 5] / S[2]]));
+          n[w] = P[0] + at[0];
+          n[w + 1] = P[1] + at[1];
+          n[w + 2] = P[2] + at[2];
+          n[w + 3] = N[0];
+          n[w + 4] = N[1];
+          n[w + 5] = N[2];
+          if (k.wall) {
+            const b = f + 3,
+              ax = Math.abs(a[b]),
+              ay = Math.abs(a[b + 1]),
+              az = Math.abs(a[b + 2]);
+            n[w + 6] = (ax > ay && ax > az ? z : x) / u;
+            n[w + 7] = -(ay >= ax && ay >= az ? -z : y) / u;
+          } else {
+            n[w + 6] = a[e + 6];
+            n[w + 7] = a[e + 7];
+          }
+        }
+      return { v: n, pic: k.c, key: k.key, wall: !!k.wall, e: o.m.t === 'own' && !!q.e, cut: !!q.cut, no: ++bakeNo };
+    });
+    baked.set(o.id, { key, v });
+    return v;
+  }
+  let bakeNo = 0;
+  const objectsOn = (p, on) => (p?.D ?? []).filter((o) => !o.hide && (!on || o.on === on));
+  /* in the 3D view of the editor */
+  const decoGl = new Map(),
+    decoTx = new Map();
+  let picNo = 0;
+  const picNos = new WeakMap(),
+    noPic = (c) => {
+      if (!picNos.has(c)) picNos.set(c, ++picNo);
+      return picNos.get(c);
+    };
+  function decoTex(c) {
+    const g = g3d,
+      id = noPic(c);
+    let t = decoTx.get(id);
+    if (!t) {
+      if (decoTx.size > 90) {
+        for (const q of decoTx.values()) g.deleteTexture(q);
+        decoTx.clear();
+      }
+      const pot = (n) => Math.min(1024, 2 ** Math.round(Math.log2(n))),
+        s = mk(pot(c.width), pot(c.height));
+      s.getContext('2d').drawImage(c, 0, 0, s.width, s.height);
+      t = g.createTexture();
+      decoTx.set(id, t);
+      g.bindTexture(g.TEXTURE_2D, t);
+      g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE);
+      g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, s);
+      g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      g.generateMipmap(g.TEXTURE_2D);
+      g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
+    }
+    g.bindTexture(g.TEXTURE_2D, t);
+  }
+  const partAt = () => {
+    const s = M.scale,
+      m = mountOf({ g: geoOf(geoFor('h')) }),
+      d = M.shift;
+    return { t: M.tank === 't' ? d : d.map((q, i) => q + m[i] * s), h: M.tank === 'h' ? d : d.map((q, i) => q - m[i] * s) };
+  };
+  const decoBuf = (q) => {
+    const g = g3d;
+    let h = decoGl.get(q.no);
+    if (!h) {
+      h = { b: g.createBuffer(), n: q.v.length / 8 };
+      g.bindBuffer(g.ARRAY_BUFFER, h.b);
+      g.bufferData(g.ARRAY_BUFFER, q.v, g.STATIC_DRAW);
+      decoGl.set(q.no, h);
+    }
+    return h;
+  };
+  /* real shadows: the tank is drawn once more as the lamp sees it */
+  let SH = null;
+  const SHN = 2048,
+    SHR = 2.6;
+  function initShadow() {
+    const g = g3d,
+      sh = (P, t, s) => {
+        const o = g.createShader(t);
+        g.shaderSource(o, s);
+        g.compileShader(o);
+        g.attachShader(P, o);
+      },
+      P = g.createProgram();
+    sh(
+      P,
+      g.VERTEX_SHADER,
+      'attribute vec3 p;attribute vec2 t;uniform mat3 r;uniform vec4 f;varying vec2 v;varying float d;void main(){vec3 q=r*(p*f.w+f.xyz);v=t;d=q.z*.5+.5;gl_Position=vec4(q.xy,-q.z,1.);}',
+    );
+    sh(
+      P,
+      g.FRAGMENT_SHADER,
+      'precision highp float;uniform sampler2D x;uniform float c;varying vec2 v;varying float d;void main(){if(c>0.&&texture2D(x,v).a<c)discard;vec3 e=fract(d*vec3(1.,255.,65025.));e.xy-=e.yz/255.;gl_FragColor=vec4(e,1.);}',
+    );
+    ['p', 'n', 't'].forEach((a, i) => g.bindAttribLocation(P, i, a));
+    g.linkProgram(P);
+    if (!g.getProgramParameter(P, g.LINK_STATUS)) return (SH = { off: 1 });
+    const u = {};
+    for (const k of ['r', 'f', 'c']) u[k] = g.getUniformLocation(P, k);
+    const n = Math.min(SHN, g.getParameter(g.MAX_RENDERBUFFER_SIZE)),
+      t = g.createTexture(),
+      F = g.createFramebuffer(),
+      D = g.createRenderbuffer();
+    g.bindTexture(g.TEXTURE_2D, t);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, n, n, 0, g.RGBA, g.UNSIGNED_BYTE, null);
+    for (const [k, v] of [
+      [g.TEXTURE_MIN_FILTER, g.NEAREST],
+      [g.TEXTURE_MAG_FILTER, g.NEAREST],
+      [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE],
+      [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE],
+    ])
+      g.texParameteri(g.TEXTURE_2D, k, v);
+    g.bindRenderbuffer(g.RENDERBUFFER, D);
+    g.renderbufferStorage(g.RENDERBUFFER, g.DEPTH_COMPONENT16, n, n);
+    g.bindFramebuffer(g.FRAMEBUFFER, F);
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t, 0);
+    g.framebufferRenderbuffer(g.FRAMEBUFFER, g.DEPTH_ATTACHMENT, g.RENDERBUFFER, D);
+    const ok = g.checkFramebufferStatus(g.FRAMEBUFFER) === g.FRAMEBUFFER_COMPLETE;
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
+    SH = ok ? { P, u, t, F, n } : { off: 1 };
+  }
+  function shadowPass(at, W, H, own) {
+    const g = g3d,
+      p = mineOf(garage.paint);
+    g.uniform1f(u3.sk, 0);
+    if (page !== 'paints' || !p || !onTank(M)) return;
+    if (!SH) initShadow();
+    if (SH.off) return g.useProgram(P3);
+    const R = rot3(),
+      l = V3.unit([-0.42, 0.85, 0.5]),
+      L = [0, 1, 2].map((i) => R[i * 3] * l[0] + R[i * 3 + 1] * l[1] + R[i * 3 + 2] * l[2]),
+      X = V3.unit(V3.cross([0, 1, 0.01], L)),
+      Y = V3.cross(L, X),
+      m = [];
+    for (let i = 0; i < 3; i++) m.push(X[i] / SHR, Y[i] / SHR, L[i] / SHR);
+    g.useProgram(SH.P);
+    g.bindFramebuffer(g.FRAMEBUFFER, SH.F);
+    g.viewport(0, 0, SH.n, SH.n);
+    g.disable(g.BLEND);
+    g.disable(g.CULL_FACE);
+    g.clearColor(0, 0, 0, 1);
+    g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
+    g.uniformMatrix3fv(SH.u.r, false, m);
+    g.uniform1f(SH.u.c, 0);
+    const run = (b, d, w) => {
+      at(b.b);
+      g.uniform4f(SH.u.f, ...d, w);
+      g.drawArrays(g.TRIANGLES, 0, b.n);
+    };
+    for (const [b, , d, w] of mates()) run(b, d, w);
+    run(own, M.shift, M.scale);
+    const off = partAt();
+    for (const o of objectsOn(p))
+      for (const q of bakeObj(o, p) ?? []) {
+        const h = decoBuf(q);
+        if (q.cut) decoTex(q.pic);
+        g.uniform1f(SH.u.c, q.cut ? 0.4 : 0);
+        run(h, off[o.on], M.scale);
+      }
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
+    g.viewport(0, 0, W, H);
+    g.useProgram(P3);
+    g.enable(g.CULL_FACE);
+    g.uniformMatrix3fv(u3.sr, false, m);
+    g.uniform1f(u3.sk, 1);
+    g.uniform1i(u3.y, 1);
+    g.activeTexture(g.TEXTURE1);
+    g.bindTexture(g.TEXTURE_2D, SH.t);
+    g.activeTexture(g.TEXTURE0);
+  }
+  function drawDeco(at, spot) {
+    const p = mineOf(garage.paint);
+    if (!p?.D.length || !onTank(M)) return;
+    const g = g3d,
+      on = page === 'paints' || garage.whole ? '' : M.tank,
+      off = partAt(),
+      use = new Set();
+    g.disable(g.CULL_FACE);
+    for (const pass of [0, 1])
+      for (const o of objectsOn(p, on)) {
+        const b = bakeObj(o, p);
+        if (!b) continue;
+        for (const q of b) {
+          if (q.cut !== !!pass) {
+            use.add(q.no);
+            continue;
+          }
+          use.add(q.no);
+          const h = decoBuf(q);
+          decoTex(q.pic);
+          at(h.b);
+          g.uniform4f(u3.k, 0, 0, 0, q.e ? -2 : 0);
+          spot(off[o.on], M.scale);
+          g.drawArrays(g.TRIANGLES, 0, h.n);
+        }
+      }
+    for (const [k, h] of decoGl)
+      if (!use.has(k)) {
+        g.deleteBuffer(h.b);
+        decoGl.delete(k);
+      }
+    const o = marks && !shotR && draftOn() && MKS.tab === 'obj' && p.D.find((q) => q.id === MKS.obj && !q.hide),
+      b = o && baked.get(o.id)?.v;
+    if (b) {
+      const [l, h] = boundsOf(b),
+        P = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [i & 1 ? h[0] : l[0], i & 2 ? h[1] : l[1], i & 4 ? h[2] : l[2]]),
+        L = [];
+      for (const [i, j] of [
+        [0, 1],
+        [2, 3],
+        [4, 5],
+        [6, 7],
+        [0, 2],
+        [1, 3],
+        [4, 6],
+        [5, 7],
+        [0, 4],
+        [1, 5],
+        [2, 6],
+        [3, 7],
+      ])
+        L.push(...P[i], 0, 0, 1, 0, 0, ...P[j], 0, 0, 1, 0, 0);
+      g.bindBuffer(g.ARRAY_BUFFER, lineBuf);
+      g.bufferData(g.ARRAY_BUFFER, new Float32Array(L), g.DYNAMIC_DRAW);
+      at(lineBuf);
+      g.uniform4f(u3.k, 0.15, 0.52, 1, 1);
+      spot(off[o.on], M.scale);
+      g.drawArrays(g.LINES, 0, L.length / 8);
+    }
+    g.uniform4f(u3.k, 0, 0, 0, 0);
+  }
+  const boundsOf = (b) => {
+    const l = [1e9, 1e9, 1e9],
+      h = [-1e9, -1e9, -1e9];
+    for (const q of b)
+      for (let i = 0; i < q.v.length; i += 8)
+        for (let k = 0; k < 3; k++) {
+          const v = q.v[i + k];
+          if (v < l[k]) l[k] = v;
+          if (v > h[k]) h[k] = v;
+        }
+    return [l, h];
+  };
+  /* the small picture of an object */
+  const thumb3 = new Map();
+  function objPic(s) {
+    const key = JSON.stringify(s);
+    if (thumb3.has(key)) return thumb3.get(key);
+    const G = modelOf(s, 8, MKS.draft);
+    if (!G || !g3d || !P3) return null;
+    const g = g3d,
+      S = 144,
+      l = boundsOf(G),
+      k = 2.05 / Math.hypot(...l[1].map((v, i) => v - l[0][i])),
+      mid = l[0].map((v, i) => (v + l[1][i]) / 2),
+      o = { ...view3 };
+    Object.assign(view3, { yaw: -0.5, pitch: 0.3 });
+    c3.width = c3.height = S;
+    g.viewport(0, 0, S, S);
+    g.clearColor(0, 0, 0, 0);
+    g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
+    g.enable(g.BLEND);
+    g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+    g.disable(g.CULL_FACE);
+    g.uniformMatrix3fv(u3.r, false, rot3());
+    g.uniform2f(u3.s, 5.8, 5.8);
+    g.uniform1f(u3.o, 0);
+    g.uniform1f(u3.sk, 0);
+    g.uniform4f(u3.f, ...mid.map((v) => -v * k), k);
+    for (const q of G) {
+      const b = g.createBuffer();
+      g.bindBuffer(g.ARRAY_BUFFER, b);
+      g.bufferData(g.ARRAY_BUFFER, q.v, g.STATIC_DRAW);
+      [
+        [0, 3, 0],
+        [1, 3, 12],
+        [2, 2, 24],
+      ].forEach(([i, n, f]) => {
+        g.enableVertexAttribArray(i);
+        g.vertexAttribPointer(i, n, g.FLOAT, false, 32, f);
+      });
+      decoTex(q.img ?? colPic(q.c));
+      g.uniform4f(u3.k, 0, 0, 0, q.e ? -2 : 0);
+      g.drawArrays(g.TRIANGLES, 0, q.v.length / 8);
+      g.deleteBuffer(b);
+    }
+    const c = mk(S);
+    c.getContext('2d').drawImage(c3, 0, 0);
+    Object.assign(view3, o);
+    g.disable(g.BLEND);
+    g.enable(g.CULL_FACE);
+    if (thumb3.size > 200) thumb3.clear();
+    thumb3.set(key, c);
+    paint3();
+    return c;
+  }
+  /* mouse: what is under it, and moving over the tank */
+  function under3(px, py, T) {
+    // T: [vertices, stride, offset]; gives the nearest point
+    const r = c3.getBoundingClientRect(),
+      R = rot3(),
+      [sx, sy] = scale3(),
+      X = (px / r.width) * 2 - 1,
+      Y = 1 - (py / r.height) * 2,
+      s = M.scale,
+      pr = (a, i, f) => {
+        const x = a[i] * s + f[0],
+          y = a[i + 1] * s + f[1],
+          z = a[i + 2] * s + f[2],
+          w = 6 - (R[2] * x + R[5] * y + R[8] * z);
+        return [((R[0] * x + R[3] * y + R[6] * z) * sx) / w, ((R[1] * x + R[4] * y + R[7] * z) * sy) / w, w];
+      };
+    let best = null;
+    for (const [a, st, f, tag] of T)
+      for (let i = 0; i < a.length; i += st * 3) {
+        const A = pr(a, i, f),
+          B = pr(a, i + st, f),
+          C = pr(a, i + st * 2, f),
+          d = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
+        if (Math.abs(d) < 1e-12) continue;
+        const u = ((B[1] - C[1]) * (X - C[0]) + (C[0] - B[0]) * (Y - C[1])) / d,
+          v = ((C[1] - A[1]) * (X - C[0]) + (A[0] - C[0]) * (Y - C[1])) / d,
+          q = 1 - u - v;
+        if (u < 0 || v < 0 || q < 0) continue;
+        const w = 1 / (u / A[2] + v / B[2] + q / C[2]);
+        if (!best || w < best.w)
+          best = {
+            w,
+            tag,
+            p: [0, 1, 2].map((k) => ((a[i + k] * u) / A[2] + (a[i + st + k] * v) / B[2] + (a[i + st * 2 + k] * q) / C[2]) * w),
+          };
+      }
+    return best;
+  }
+  const skinV = (h) => (geoOf(h).flat3 ??= new Float32Array(geoOf(h).parts.flatMap((p) => p.tri.flatMap((t) => t.v.flat())))),
+    tankT = () => {
+      const f = partAt();
+      return ['t', 'h'].map((on) => [skinV(geoFor(on)), 3, f[on], on]);
+    };
+  const screenOf = (o) => {
+    const r = c3.getBoundingClientRect(),
+      R = rot3(),
+      [sx, sy] = scale3(),
+      f = partAt()[o.on],
+      [x, y, z] = [o.x, o.y, o.z].map((v, i) => v * M.scale + f[i]),
+      w = 6 - (R[2] * x + R[5] * y + R[8] * z);
+    return [
+      ((((R[0] * x + R[3] * y + R[6] * z) * sx) / w + 1) / 2) * r.width,
+      ((1 - ((R[1] * x + R[4] * y + R[7] * z) * sy) / w) / 2) * r.height,
+      w,
+      sx,
+      sy,
+      R,
+      r,
+    ];
+  };
+  let carry = null;
+  const objTab = () => draftOn() && MKS.tab === 'obj';
+  c3.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!objTab()) return;
+      const f = partAt(),
+        p = MKS.draft,
+        T = tankT();
+      for (const o of objectsOn(p)) for (const q of baked.get(o.id)?.v ?? []) T.push([q.v, 8, f[o.on], o]);
+      const h = under3(e.offsetX, e.offsetY, T);
+      if (!h || typeof h.tag === 'string') return;
+      e.stopImmediatePropagation();
+      c3.setPointerCapture(e.pointerId);
+      const o = h.tag;
+      if (MKS.obj !== o.id) {
+        MKS.obj = o.id;
+        drawMaker();
+        draw3();
+      }
+      if (o.lock) return;
+      settle(o);
+      const s = screenOf(o);
+      carry = { o, dx: s[0] - e.offsetX, dy: s[1] - e.offsetY, x: e.offsetX, y: e.offsetY, m: 0 };
+      c3.style.cursor = 'grabbing';
+    },
+    true,
+  );
+  c3.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!carry) return;
+      e.stopImmediatePropagation();
+      if (!carry.m && Math.hypot(e.offsetX - carry.x, e.offsetY - carry.y) < 4) return;
+      carry.m = 1;
+      const o = carry.o,
+        X = e.offsetX + carry.dx,
+        Y = e.offsetY + carry.dy,
+        h = MKS.stick !== false && under3(X, Y, tankT());
+      if (h) Object.assign(o, { on: h.tag, at: geoFor(h.tag), x: h.p[0], y: h.p[1], z: h.p[2] });
+      else {
+        const [a, b, w, sx, sy, R, r] = screenOf(o),
+          U = (((X - a) / r.width) * 2 * w) / sx / M.scale,
+          V = ((-(Y - b) / r.height) * 2 * w) / sy / M.scale;
+        o.x += R[0] * U + R[1] * V;
+        o.y += R[3] * U + R[4] * V;
+        o.z += R[6] * U + R[7] * V;
+      }
+      paint3();
+    },
+    true,
+  );
+  for (const n of ['pointerup', 'pointercancel'])
+    c3.addEventListener(
+      n,
+      (e) => {
+        if (!carry) return;
+        e.stopImmediatePropagation();
+        const m = carry.m;
+        carry = null;
+        c3.style.cursor = 'grab';
+        if (m) {
+          mSnap();
+          drawMaker();
+        }
+      },
+      true,
+    );
+  /* ---------- files for Blender: .glb out, .glb .gltf .obj .stl in ---------- */
+  const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4),
+    srgb = (v) => Math.round(255 * clamp(v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055, 0, 1)),
+    hexLin = (h) => [1, 3, 5].map((i) => lin(parseInt(h.slice(i, i + 2), 16))),
+    linHex = (c) => hex(c.slice(0, 3).map(srgb));
+  const quatOf = (R) => {
+    const [a, b, c, d, e, f, g, h, i] = R,
+      t = a + e + i;
+    let q;
+    if (t > 0) {
+      const s = Math.sqrt(t + 1) * 2;
+      q = [(h - f) / s, (c - g) / s, (d - b) / s, s / 4];
+    } else if (a > e && a > i) {
+      const s = Math.sqrt(1 + a - e - i) * 2;
+      q = [s / 4, (b + d) / s, (c + g) / s, (h - f) / s];
+    } else if (e > i) {
+      const s = Math.sqrt(1 + e - a - i) * 2;
+      q = [(b + d) / s, s / 4, (f + h) / s, (c - g) / s];
+    } else {
+      const s = Math.sqrt(1 + i - a - e) * 2;
+      q = [(c + g) / s, (f + h) / s, s / 4, (d - b) / s];
+    }
+    return q;
+  };
+  const mul4 = (a, b) => {
+      const o = Array(16).fill(0);
+      for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+      return o;
+    },
+    one4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+    in4 = (m, v) => [0, 1, 2].map((r) => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r]),
+    inv4 = (m) => new DOMMatrix(m).invertSelf().toFloat64Array(),
+    nodeM = (n) => {
+      if (n.matrix) return n.matrix;
+      const [x, y, z, w] = n.rotation ?? [0, 0, 0, 1],
+        s = n.scale ?? [1, 1, 1],
+        t = n.translation ?? [0, 0, 0];
+      return [
+        (1 - 2 * (y * y + z * z)) * s[0],
+        2 * (x * y + z * w) * s[0],
+        2 * (x * z - y * w) * s[0],
+        0,
+        2 * (x * y - z * w) * s[1],
+        (1 - 2 * (x * x + z * z)) * s[1],
+        2 * (y * z + x * w) * s[1],
+        0,
+        2 * (x * z + y * w) * s[2],
+        2 * (y * z - x * w) * s[2],
+        (1 - 2 * (x * x + y * y)) * s[2],
+        0,
+        ...t,
+        1,
+      ];
+    };
+  async function tankGlb(p) {
+    // the whole tank with every object as a thing of its own
+    live = false;
+    const bin = [],
+      J = {
+        asset: { version: '2.0', generator: 'Event Box Maker' },
+        scene: 0,
+        scenes: [{ nodes: [0] }],
+        nodes: [],
+        meshes: [],
+        materials: [],
+        textures: [],
+        images: [],
+        samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }],
+        accessors: [],
+        bufferViews: [],
+      };
+    let len = 0;
+    const view = (b, target) => {
+        const pad = (4 - (len % 4)) % 4;
+        if (pad) {
+          bin.push(new Uint8Array(pad));
+          len += pad;
+        }
+        J.bufferViews.push({ buffer: 0, byteOffset: len, byteLength: b.byteLength, ...(target && { target }) });
+        bin.push(new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
+        len += b.byteLength;
+        return J.bufferViews.length - 1;
+      },
+      mats = new Map();
+    const mat = async (key, c, col, q = {}) => {
+      key += q.e ? 'e' : '';
+      if (mats.has(key)) return mats.get(key);
+      const m = {
+        name: q.name ?? key.slice(0, 30),
+        pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: q.rough ?? 0.6 },
+        doubleSided: true,
+      };
+      if (c) {
+        const b = await blobOf(c, q.cut ? 'image/png' : 'image/jpeg'),
+          d = await bytes(b);
+        J.images.push({ bufferView: view(d), mimeType: b.type, name: m.name });
+        J.textures.push({ source: J.images.length - 1, sampler: 0 });
+        m.pbrMetallicRoughness.baseColorTexture = { index: J.textures.length - 1 };
+        if (q.cut) {
+          m.alphaMode = 'MASK';
+          m.alphaCutoff = 0.4;
+        }
+        if (q.e) {
+          m.emissiveFactor = [1, 1, 1];
+          m.emissiveTexture = { index: J.textures.length - 1 };
+        }
+      } else {
+        m.pbrMetallicRoughness.baseColorFactor = [...hexLin(col), 1];
+        if (q.e) m.emissiveFactor = hexLin(col);
+      }
+      J.materials.push(m);
+      mats.set(key, J.materials.length - 1);
+      return J.materials.length - 1;
+    };
+    const prim = (v, material) => {
+      const at = new Map(),
+        I = [],
+        O = [];
+      for (let i = 0; i < v.length; i += 8) {
+        const k = Array.from(v.subarray(i, i + 8), (q) => Math.round(q * 2e3)).join();
+        let n = at.get(k);
+        if (n === undefined) {
+          n = O.length / 8;
+          at.set(k, n);
+          O.push(...v.subarray(i, i + 8));
+        }
+        I.push(n);
+      }
+      const n = O.length / 8,
+        pick = (f, w, s) => {
+          const a = new Float32Array(n * w);
+          for (let i = 0; i < n; i++) for (let j = 0; j < w; j++) a[i * w + j] = O[i * 8 + f + j] * s;
+          return a;
+        },
+        acc = (a, w) => {
+          const m = {};
+          if (w === 3) {
+            m.min = [0, 1, 2].map((j) => a.reduce((q, z, i) => (i % 3 === j && z < q ? z : q), 1e9));
+            m.max = [0, 1, 2].map((j) => a.reduce((q, z, i) => (i % 3 === j && z > q ? z : q), -1e9));
+          }
+          J.accessors.push({ bufferView: view(a, 34962), componentType: 5126, count: n, type: 'VEC' + w, ...m });
+          return J.accessors.length - 1;
+        },
+        big = n > 65535,
+        idx = big ? new Uint32Array(I) : new Uint16Array(I);
+      const a = { POSITION: acc(pick(0, 3, 0.01), 3), NORMAL: acc(pick(3, 3, 1), 3), TEXCOORD_0: acc(pick(6, 2, 1), 2) };
+      J.accessors.push({ bufferView: view(idx, 34963), componentType: big ? 5125 : 5123, count: I.length, type: 'SCALAR' });
+      return { attributes: a, indices: J.accessors.length - 1, material };
+    };
+    const mt = mountOf({ g: geoOf(geoFor('h')) }),
+      node = { h: 0, t: 1 };
+    for (const k of ['h', 't']) {
+      const at = await pictureOf(tankId(k));
+      J.meshes.push({
+        name: k === 'h' ? 'Tank hull' : 'Tank turret',
+        primitives: [
+          prim(
+            softData(geoOf(geoFor(k)).parts.flatMap((q) => q.tri)),
+            await mat('tank' + k, at, '', { name: k === 'h' ? 'Hull paint' : 'Turret paint' }),
+          ),
+        ],
+      });
+      J.nodes.push({
+        name: k === 'h' ? 'Tank hull' : 'Tank turret',
+        mesh: J.meshes.length - 1,
+        ...(k === 't' && { translation: mt.map((v) => v / 100) }),
+        children: [],
+      });
+    }
+    J.nodes[0].children.push(1);
+    for (const o of p?.D ?? []) {
+      const G = modelOf(o.s, o.d, p);
+      if (!G) continue;
+      const pr = [];
+      for (let i = 0; i < G.length; i++) {
+        const k = skinOf(G[i], i, o),
+          solid = !G[i].img && !k.wall;
+        let v = G[i].v;
+        if (k.wall) {
+          const b = bakeObj({ ...o, id: '~', x: 0, y: 0, z: 0, at: geoFor(o.on), rx: 0, ry: 0, rz: 0 }, p)[i].v;
+          v = new Float32Array(v);
+          for (let f = 6; f < v.length; f += 8) {
+            v[f] = b[f];
+            v[f + 1] = b[f + 1];
+          }
+        }
+        pr.push(
+          prim(
+            v,
+            await mat(solid ? k.key : k.key + noPic(k.c), solid ? null : k.c, k.key, {
+              e: G[i].e && !k.wall,
+              cut: G[i].cut,
+              name: solid ? `${G[i].n} ${k.key}` : G[i].n,
+            }),
+          ),
+        );
+      }
+      J.meshes.push({ name: o.name, primitives: pr });
+      J.nodes.push({
+        name: `${o.name} #${o.id}`,
+        mesh: J.meshes.length - 1,
+        translation: seatOf(o).map((v) => v / 100),
+        rotation: quatOf(rotM(o.rx, o.ry, o.rz)),
+        scale: [o.sx, o.sy, o.sz].map((v) => (v * o.sc) / 1e4),
+      });
+      J.nodes[node[o.on]].children.push(J.nodes.length - 1);
+    }
+    for (const n of J.nodes) if (n.children && !n.children.length) delete n.children;
+    if (len % 4) {
+      bin.push(new Uint8Array(4 - (len % 4)));
+      len += 4 - (len % 4);
+    }
+    J.buffers = [{ byteLength: len }];
+    let j = new TextEncoder().encode(JSON.stringify(J));
+    if (j.length % 4) {
+      const q = new Uint8Array(j.length + 4 - (j.length % 4)).fill(32);
+      q.set(j);
+      j = q;
+    }
+    const H = new Uint32Array([0x46546c67, 2, 28 + j.length + len, j.length, 0x4e4f534a]);
+    return new Blob([H, j, new Uint32Array([len, 0x004e4942]), ...bin], { type: 'model/gltf-binary' });
+  }
+  const why = (t) => Object.assign(new Error(t), { say: t });
+  async function readGltf(buf) {
+    // gives [{ name, m, parent, prims }]
+    let J,
+      B = null;
+    const u = new Uint8Array(buf),
+      dv = new DataView(buf);
+    if (dv.getUint32(0, true) === 0x46546c67) {
+      for (let i = 12; i + 8 <= buf.byteLength;) {
+        const n = dv.getUint32(i, true),
+          t = dv.getUint32(i + 4, true),
+          d = u.subarray(i + 8, i + 8 + n);
+        if (t === 0x4e4f534a) J = JSON.parse(new TextDecoder().decode(d));
+        if (t === 0x004e4942) B = d;
+        i += 8 + n;
+      }
+    } else J = JSON.parse(new TextDecoder().decode(u));
+    if (!J?.meshes?.length) throw why('There is no 3D model in that file.');
+    const bad = (J.extensionsRequired ?? []).find((e) => /draco|meshopt|basisu/i.test(e));
+    if (bad) throw why('That file is compressed. In Blender, turn off Compression when you export.');
+    const file = (s) => {
+        if (!/^data:/.test(s ?? '')) throw why('That model keeps its parts in other files. Export it from Blender as glTF Binary (.glb).');
+        return fetch(s)
+          .then((r) => r.arrayBuffer())
+          .then((b) => new Uint8Array(b));
+      },
+      bufs2 = await Promise.all((J.buffers ?? []).map((b) => (b.uri === undefined ? B : file(b.uri)))),
+      slice = (i) => {
+        const v = J.bufferViews[i],
+          b = bufs2[v.buffer];
+        return b.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength);
+      };
+    const read = (i) => {
+      const a = J.accessors[i],
+        w = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type],
+        C = {
+          5120: ['getInt8', 1, 127],
+          5121: ['getUint8', 1, 255],
+          5122: ['getInt16', 2, 32767],
+          5123: ['getUint16', 2, 65535],
+          5125: ['getUint32', 4, 1],
+          5126: ['getFloat32', 4, 1],
+        }[a.componentType],
+        o = new Float64Array(a.count * w);
+      if (a.bufferView === undefined || a.sparse) return o;
+      const v = J.bufferViews[a.bufferView],
+        d = slice(a.bufferView),
+        D = new DataView(d.buffer, d.byteOffset + (a.byteOffset ?? 0)),
+        st = v.byteStride || C[1] * w;
+      for (let k = 0; k < a.count; k++)
+        for (let j = 0; j < w; j++) o[k * w + j] = D[C[0]](k * st + j * C[1], true) / (a.normalized ? C[2] : 1);
+      return o;
+    };
+    const pics = new Map(),
+      pic = async (t) => {
+        const s = J.textures?.[t]?.source ?? J.textures?.[t]?.extensions?.EXT_texture_webp?.source;
+        if (s === undefined) return null;
+        if (!pics.has(s)) {
+          const im = J.images[s],
+            b = im.bufferView !== undefined ? new Blob([slice(im.bufferView)], { type: im.mimeType }) : new Blob([await file(im.uri)]),
+            url = URL.createObjectURL(b);
+          try {
+            pics.set(s, await keepPic(url));
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        }
+        return pics.get(s);
+      };
+    const out = [],
+      total = { n: 0 };
+    const walk3 = async (i, up, parent) => {
+      const n = J.nodes[i],
+        m = mul4(up, nodeM(n)),
+        prims = [];
+      for (const p of n.mesh === undefined ? [] : J.meshes[n.mesh].primitives) {
+        if (![undefined, 4].includes(p.mode) || p.attributes.POSITION === undefined) continue;
+        const P = read(p.attributes.POSITION),
+          N = p.attributes.NORMAL !== undefined ? read(p.attributes.NORMAL) : null,
+          T = p.attributes.TEXCOORD_0 !== undefined ? read(p.attributes.TEXCOORD_0) : null,
+          I = p.indices !== undefined ? read(p.indices) : Float64Array.from({ length: P.length / 3 }, (_, k) => k);
+        total.n += I.length / 3;
+        if (total.n > 3e5) throw why('That model is too heavy. Keep it under 300,000 triangles, for example with Decimate in Blender.');
+        const v = new Float32Array(I.length * 8);
+        for (let k = 0; k < I.length; k++) {
+          const q = I[k];
+          for (let j = 0; j < 3; j++) {
+            v[k * 8 + j] = P[q * 3 + j];
+            v[k * 8 + 3 + j] = N ? N[q * 3 + j] : 0;
+          }
+          if (T) {
+            v[k * 8 + 6] = T[q * 2];
+            v[k * 8 + 7] = T[q * 2 + 1];
+          }
+        }
+        if (!N) flatN(v);
+        const M2 = J.materials?.[p.material] ?? {},
+          R = M2.pbrMetallicRoughness ?? {},
+          S = M2.extensions?.KHR_materials_pbrSpecularGlossiness,
+          f = R.baseColorFactor ?? S?.diffuseFactor ?? [1, 1, 1, 1],
+          em = M2.emissiveFactor ?? [0, 0, 0],
+          tx = R.baseColorTexture?.index ?? S?.diffuseTexture?.index,
+          glow = Math.max(...em) > 0.2,
+          img = tx !== undefined ? await pic(tx) : null,
+          dull = Math.max(...f.slice(0, 3)) < 0.02 && glow;
+        prims.push({
+          v,
+          c: linHex(dull ? em : f),
+          i: img,
+          a: M2.alphaMode && M2.alphaMode !== 'OPAQUE' && img ? 1 : 0,
+          e: glow ? 1 : 0,
+          n: M2.name ?? '',
+        });
+      }
+      out.push({ i, name: n.name ?? J.meshes[n.mesh]?.name ?? '', m, parent, prims });
+      for (const c of n.children ?? []) await walk3(c, m, i);
+    };
+    const roots = J.scenes?.[J.scene ?? 0]?.nodes ?? J.nodes.map((_, i) => i).filter((i) => !J.nodes.some((n) => n.children?.includes(i)));
+    for (const r of roots) await walk3(r, one4, null);
+    return out;
+  }
+  const flatN = (v) => {
+    for (let i = 0; i < v.length; i += 24) {
+      const P = (k) => [v[i + k * 8], v[i + k * 8 + 1], v[i + k * 8 + 2]],
+        n = V3.unit(V3.cross(V3.sub(P(1), P(0)), V3.sub(P(2), P(0))));
+      for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) v[i + k * 8 + 3 + j] = n[j];
+    }
+  };
+  function readObj(t) {
+    const P = [],
+      N = [],
+      U = [],
+      G = new Map();
+    let g = null;
+    const use = (n) => {
+      if (!G.has(n)) G.set(n, []);
+      g = G.get(n);
+    };
+    use('Part');
+    for (const l of t.split('\n')) {
+      const q = l.trim().split(/\s+/),
+        k = q.shift();
+      if (k === 'v') P.push(q.slice(0, 3).map(Number));
+      else if (k === 'vn') N.push(q.map(Number));
+      else if (k === 'vt') U.push([+q[0], 1 - q[1]]);
+      else if (k === 'usemtl' || k === 'o') use(k === 'o' ? q.join(' ') : q.join(' '));
+      else if (k === 'f') {
+        const c = q.map((z) => z.split('/').map(Number)),
+          ix = (a, i) => a[i < 0 ? a.length + i : i - 1];
+        for (let i = 1; i < c.length - 1; i++)
+          for (const w of [c[0], c[i], c[i + 1]])
+            g.push(
+              ...(ix(P, w[0]) ?? [0, 0, 0]),
+              ...(w[2] ? (ix(N, w[2]) ?? [0, 0, 0]) : [0, 0, 0]),
+              ...(w[1] ? (ix(U, w[1]) ?? [0, 0]) : [0, 0]),
+            );
+      }
+    }
+    return [...G]
+      .filter(([, a]) => a.length)
+      .map(([n, a]) => {
+        const v = new Float32Array(a);
+        if (!v[3] && !v[4] && !v[5]) flatN(v);
+        return { v, c: '#b7bfc5', i: null, n };
+      });
+  }
+  function readStl(buf) {
+    const dv = new DataView(buf),
+      n = buf.byteLength > 84 ? dv.getUint32(80, true) : 0,
+      o = [];
+    if (buf.byteLength === 84 + n * 50)
+      for (let i = 0; i < n; i++)
+        for (let k = 0; k < 3; k++) {
+          const f = 84 + i * 50 + 12 + k * 12,
+            [x, y, z] = [0, 4, 8].map((q) => dv.getFloat32(f + q, true));
+          o.push(x, z, -y, 0, 0, 0, 0, 0);
+        }
+    else
+      for (const m of new TextDecoder().decode(buf).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) o.push(+m[1], +m[3], -m[2], 0, 0, 0, 0, 0);
+    const v = new Float32Array(o);
+    flatN(v);
+    return [{ v, c: '#b7bfc5', i: null, n: 'Part' }];
+  }
+  const keepMesh = (v) => {
+      const id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      MESH[id] = v;
+      return id;
+    },
+    moveV = (v, m) => {
+      const N = inv4(m),
+        o = new Float32Array(v),
+        neg = new DOMMatrix(m).toFloat64Array(),
+        det =
+          neg[0] * (neg[5] * neg[10] - neg[6] * neg[9]) -
+          neg[4] * (neg[1] * neg[10] - neg[2] * neg[9]) +
+          neg[8] * (neg[1] * neg[6] - neg[2] * neg[5]);
+      for (let i = 0; i < v.length; i += 8) {
+        const p = in4(m, [v[i], v[i + 1], v[i + 2]]),
+          a = [v[i + 3], v[i + 4], v[i + 5]],
+          n = V3.unit([0, 1, 2].map((k) => N[k * 4] * a[0] + N[k * 4 + 1] * a[1] + N[k * 4 + 2] * a[2]));
+        o.set(p, i);
+        o.set(n, i + 3);
+      }
+      if (det < 0)
+        for (let i = 0; i < o.length; i += 24) {
+          const t = o.slice(i + 8, i + 16);
+          o.copyWithin(i + 8, i + 16, i + 24);
+          o.set(t, i + 16);
+        }
+      return o;
+    };
+  const glbSrc = (L) => ({
+    k: 'glb',
+    p: L.map((q) => ({
+      m: keepMesh(q.v),
+      i: q.i,
+      c: q.c,
+      a: q.a ? 1 : 0,
+      e: q.e ? 1 : 0,
+      n: String(q.n).slice(0, 40),
+      o: String(q.o ?? '').slice(0, 60),
+    })),
+  });
+  const parts4 = (m) => {
+      const s = [0, 1, 2].map((c) => Math.hypot(m[c * 4], m[c * 4 + 1], m[c * 4 + 2]) || 1e-6),
+        R = [0, 1, 2].map((r) => [0, 1, 2].map((c) => m[c * 4 + r] / s[c])),
+        det = V3.cross(R[0], R[1]).reduce((a, v, i) => a + v * R[2][i], 0);
+      if (det < 0) {
+        s[0] *= -1;
+        for (const r of R) r[0] *= -1;
+      }
+      const rx = Math.asin(clamp(-R[1][2], -1, 1)),
+        edge = Math.abs(R[1][2]) > 0.99999,
+        ry = edge ? Math.atan2(-R[2][0], R[0][0]) : Math.atan2(R[0][2], R[2][2]),
+        rz = edge ? 0 : Math.atan2(R[1][0], R[1][1]);
+      return { x: m[12], y: m[13], z: m[14], rx: rx / D2, ry: ry / D2, rz: rz / D2, s };
+    },
+    r1 = (v, n = 100) => Math.round(v * n) / n;
+  async function import3(f) {
+    // a file from Blender or any other 3D program
+    const buf = await f.arrayBuffer(),
+      ext = f.name.split('.').pop().toLowerCase(),
+      name = f.name.replace(/\.\w+$/, '').slice(0, 40);
+    let L;
+    if (ext === 'obj') L = readObj(new TextDecoder().decode(buf));
+    else if (ext === 'stl') L = readStl(buf);
+    else if (ext === 'glb' || ext === 'gltf') {
+      const N = await readGltf(buf),
+        hull = N.find((n) => /^Tank hull(\.\d+)?$/.test(n.name)),
+        tur = N.find((n) => /^Tank turret(\.\d+)?$/.test(n.name));
+      if (hull && tur) return comeBack(N, hull, tur);
+      L = N.flatMap((n) => n.prims.map((q) => ({ ...q, v: moveV(q.v, n.m), o: n.name })));
+    } else throw why('Use a .glb, .gltf, .obj or .stl file. Blender saves .glb with File, Export, glTF 2.0.');
+    L = L.filter((q) => q.v.length);
+    if (!L.length) throw why('There is no 3D model in that file.');
+    if (L.reduce((a, q) => a + q.v.length / 24, 0) > 3e5)
+      throw why('That model is too heavy. Keep it under 300,000 triangles, for example with Decimate in Blender.');
+    if (L.length > 60) throw why('That model has too many parts. Join them in Blender first with Ctrl+J.');
+    const [l, h] = boundsOf(L),
+      k = 80 / (Math.max(...h.map((v, i) => v - l[i])) || 1),
+      m = [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, (-(l[0] + h[0]) / 2) * k, -l[1] * k, (-(l[2] + h[2]) / 2) * k, 1];
+    for (const q of L) q.v = moveV(q.v, m);
+    addObj(thing(glbSrc(L), ...freeSpot(), { name }));
+    mkSay('The 3D model is on your tank. Drag it to its place.');
+  }
+  function comeBack(N, hull, tur) {
+    // the tank went to Blender and comes back
+    const p = MKS.draft,
+      inTur = (n) => {
+        for (let q = n; q; q = N.find((z) => z.i === q.parent)) if (q === tur) return true;
+        return false;
+      },
+      D = [];
+    let kept = 0,
+      news = 0;
+    for (const n of N) {
+      if (n === hull || n === tur || !n.prims.length) continue;
+      const on = inTur(n) ? 't' : 'h',
+        m = mul4(Array.from(inv4((on === 't' ? tur : hull).m)), n.m),
+        t = parts4(m),
+        id = n.name.match(/#(o\w+)(?:\.\d+)?$/)?.[1],
+        old = p.D.find((o) => o.id === id),
+        G = old && modelOf(old.s, old.d, p),
+        size = (b) => boundsOf(b).flat(),
+        same =
+          G &&
+          G.length === n.prims.length &&
+          G.every((g, i) => n.prims.some((q) => q.v.length === g.v.length)) &&
+          size(G.map((g) => ({ v: g.v }))).every((v, i, a) => Math.abs(v - size(n.prims)[i] * 100) < Math.max(0.3, Math.abs(v) * 0.01));
+      const o = {
+        ...(old ? copy(old) : OBJ0()),
+        id: D.some((q) => q.id === id) || !old ? nid() : id,
+        on,
+        at: geoFor(on),
+        x: r1(t.x * 100),
+        y: r1(t.y * 100),
+        z: r1(t.z * 100),
+        rx: r1(t.rx),
+        ry: r1(t.ry),
+        rz: r1(t.rz),
+      };
+      if (same) {
+        const s = Math.max(...t.s.map(Math.abs));
+        o.sc = r1(s * 100);
+        [o.sx, o.sy, o.sz] = t.s.map((v) => r1((v / s) * 100));
+        if (o.m.t === 'own')
+          G.forEach((g, i) => {
+            if (!g.img) {
+              const q = n.prims[i];
+              if (q.c !== (old.c[i] ?? g.c) && !q.i) o.c[i] = q.c;
+            }
+          });
+        kept++;
+      } else {
+        const s = Math.max(...t.s.map(Math.abs));
+        for (const q of n.prims) q.v = moveV(q.v, [100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 1]);
+        Object.assign(o, { s: glbSrc(n.prims), c: {}, m: OBJ0().m, sc: r1(s * 100), hide: false });
+        [o.sx, o.sy, o.sz] = t.s.map((v) => r1((v / s) * 100));
+        if (!old) o.name = n.name.replace(/ ?#o\w+(\.\d+)?$/, '').slice(0, 40) || '3D model';
+        news++;
+      }
+      D.push(o);
+    }
+    D.push(...p.D.filter((o) => o.hide && !D.some((q) => q.id === o.id)));
+    mSet((q) => {
+      q.D = D;
+    });
+    MKS.obj = null;
+    drawMaker();
+    mkSay(`Back from Blender: ${kept} objects kept, ${news} new or changed.`);
+  }
+  const split3 = (o) => {
+    const by = Object.groupBy ? Object.groupBy(o.s.p, (q) => q.o || q.n) : o.s.p.reduce((a, q) => ((a[q.o || q.n] ??= []).push(q), a), {});
+    return Object.entries(by).map(([n, p]) => ({ ...copy(o), id: nid(), name: n.slice(0, 40) || o.name, s: { k: 'glb', p }, c: {} }));
+  };
+  /* ---------- the trees and bushes of the map ---------- */
+  const TREE0 = () => ({
+      m: 'keep',
+      img: null,
+      col: '#7fb04a',
+      tint: 0,
+      b: 0,
+      s: 100,
+      c: 100,
+      sz: 100,
+      snow: 0,
+      lights: 0,
+      dots: 0,
+      dotc: '#ff8fc3',
+      L: [],
+    }),
+    treeKeep = new Map();
+  let treeNo = 0;
+  function treePic(i, cfg) {
+    // the picture of one tree with everything on it
+    const q = { ...TREE0(), ...cfg },
+      key = i + JSON.stringify(q);
+    if (treeKeep.has(key)) return treeKeep.get(key);
+    const src = q.m === 'pic' && PIX[q.img] ? PIX[q.img] : treeBase[i],
+      k = 512 / Math.max(src.width, src.height),
+      w = Math.round(src.width * k),
+      h = Math.round(src.height * k),
+      c = mk(w, h),
+      x = c.getContext('2d', { willReadFrequently: true }),
+      R = rngOf('tree' + i);
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(src, 0, 0, w, h);
+    c.no = '-' + ++treeNo;
+    if (q.b || q.s !== 100 || q.c !== 100 || q.tint) {
+      const d = x.getImageData(0, 0, w, h),
+        a = d.data,
+        s = q.s / 100,
+        kc = q.c / 100,
+        T = [1, 3, 5].map((z) => parseInt(q.col.slice(z, z + 2), 16)),
+        t = q.tint / 100;
+      for (let z = 0; z < a.length; z += 4)
+        if (a[z + 3]) {
+          const g = a[z] * 0.3 + a[z + 1] * 0.59 + a[z + 2] * 0.11;
+          for (let j = 0; j < 3; j++) {
+            let v = a[z + j];
+            v += (Math.min(255, (T[j] * g) / 95) - v) * t;
+            v = g + (v - g) * (t ? 1 + (s - 1) * 0.5 : s);
+            a[z + j] = (v - 128) * kc + 128 + q.b * 1.28;
+          }
+        }
+      x.putImageData(d, 0, 0);
+    }
+    const A = x.getImageData(0, 0, w, h).data,
+      on = (X, Y) => X >= 0 && Y >= 0 && X < w && Y < h && A[((Y | 0) * w + (X | 0)) * 4 + 3] > 140,
+      spots = (n) => {
+        const o = [];
+        for (let z = 0; z < n * 30 && o.length < n; z++) {
+          const X = R() * w,
+            Y = R() * h * 0.94;
+          if (on(X, Y) && on(X + 6, Y) && on(X - 6, Y) && !o.some((p) => Math.hypot(p[0] - X, p[1] - Y) < 17)) o.push([X, Y]);
+        }
+        return o;
+      };
+    if (q.snow) {
+      const d = x.getImageData(0, 0, w, h),
+        a = d.data,
+        no = evenNoise('chips', 24, 4),
+        lim = q.snow / 100;
+      for (let X = 0; X < w; X++) {
+        let run = 0;
+        for (let Y = 0; Y < h; Y++) {
+          const z = (Y * w + X) * 4;
+          if (a[z + 3] < 60) {
+            run = 0;
+            continue;
+          }
+          run++;
+          const l = (a[z] + a[z + 1] + a[z + 2]) / 3,
+            v = clamp(
+              0.5 * lim * Math.max(0, 1 - run / 26) +
+                ((l - 78 + lim * 45) / 95) * lim +
+                (no[(Y % 512) * 512 + (X % 512)] - 0.5) * 0.8 * lim,
+              0,
+              0.97,
+            );
+          for (let j = 0; j < 3; j++) a[z + j] += ([244, 249, 255][j] * (0.82 + l / 700) - a[z + j]) * v;
+        }
+      }
+      x.putImageData(d, 0, 0);
+    }
+    for (const [X, Y] of q.dots ? spots(q.dots * 1.3) : []) {
+      const r = 5 + R() * 5;
+      x.fillStyle = q.dotc;
+      for (let z = 0; z < 5; z++) {
+        x.beginPath();
+        x.arc(X + Math.cos(z * 1.257) * r * 0.6, Y + Math.sin(z * 1.257) * r * 0.6, r * 0.5, 0, 7);
+        x.fill();
+      }
+      x.fillStyle = '#fff8';
+      x.beginPath();
+      x.arc(X, Y, r * 0.3, 0, 7);
+      x.fill();
+    }
+    for (const [n, [X, Y]] of (q.lights ? spots(q.lights * 0.9) : []).entries()) {
+      const col = bulbs[n % 5],
+        g = x.createRadialGradient(X, Y, 0, X, Y, 16);
+      g.addColorStop(0, '#fff');
+      g.addColorStop(0.24, col);
+      g.addColorStop(0.4, col + 'aa');
+      g.addColorStop(1, col + '00');
+      x.fillStyle = g;
+      x.beginPath();
+      x.arc(X, Y, 16, 0, 7);
+      x.fill();
+    }
+    if (q.L.length) {
+      const S = Math.min(w, h);
+      x.save();
+      x.translate(w / 2, h / 2);
+      x.scale(S / 64, S / 64);
+      for (const l of q.L) putLayer(x, { ...l, over: true }, S, null);
+      x.restore();
+    }
+    if (treeKeep.size > 30) treeKeep.clear();
+    treeKeep.set(key, c);
+    return c;
+  }
+  const treeSame = (q) => !q || JSON.stringify({ ...TREE0(), ...q }) === JSON.stringify(TREE0());
   /* ---------- paint maker: your own paint, the metal around it, the garage card and the final picture ---------- */
   const MATS = {
     plate: 'Game metal',
@@ -6768,9 +9735,34 @@
     fr: { on: true, w: 5, up: 70, riv: true, rz: 100, rd: 34, m: mat0() },
     me: { m: 'keep', k: 100, m2: { ...mat0(), t: 'polished-gold' } },
     fit: { on: true, sh: 100, wear: 12, grain: 0 },
-    card: { m: mat0(), cover: 85, edge: 4, riv: true, can: 'metal', brush: true, wood: '#a5521f', bg: 'none' },
+    card: {
+      m: mat0(),
+      cover: 85,
+      edge: 4,
+      riv: true,
+      can: 'metal',
+      brush: true,
+      wood: '#a5521f',
+      bg: 'none',
+      ct: { x: 0, y: 0, k: 100, r: 0 },
+      bt: { x: 0, y: 0, k: 100, r: 0 },
+      L: [],
+    },
+    D: [],
+    TR: {},
   });
-  var MKS = { list: [], draft: null, open: false, id: null, from: 'g-green', tab: 'paint', layer: null };
+  var MKS = {
+    use: { paint: true, obj: true, trees: true, card: true },
+    shelf: 'Christmas',
+    tree: '11',
+    list: [],
+    draft: null,
+    open: false,
+    id: null,
+    from: 'g-green',
+    tab: 'paint',
+    layer: null,
+  };
   const DRAFT = 'my-draft',
     isMine = (id) => /^my-/.test(id ?? ''),
     mineOf = (id) => TX[id]?.my;
@@ -6793,7 +9785,78 @@
     'fit.grain': [0, 100],
     'card.cover': [0, 100],
     'card.edge': [0, 14],
+    ...Object.fromEntries(
+      ['ct', 'bt'].flatMap((k) => [
+        [`card.${k}.x`, [-150, 150]],
+        [`card.${k}.y`, [-100, 100]],
+        [`card.${k}.k`, [20, 250]],
+        [`card.${k}.r`, [-180, 180]],
+      ]),
+    ),
   };
+  const TRANGE = {
+      tint: [0, 100],
+      b: [-80, 80],
+      s: [0, 250],
+      c: [40, 200],
+      sz: [30, 250],
+      snow: [0, 100],
+      lights: [0, 100],
+      dots: [0, 100],
+    },
+    ORANGE = {
+      x: [-900, 900],
+      y: [-900, 900],
+      z: [-900, 900],
+      rx: [-180, 180],
+      ry: [-180, 180],
+      rz: [-180, 180],
+      sc: [1, 2000],
+      sx: [-1000, 1000],
+      sy: [-1000, 1000],
+      sz: [-1000, 1000],
+      d: [1, 60],
+    },
+    hexRe = /^#[0-9a-f]{6}$/i;
+  const okSrc = (s) =>
+    s &&
+    {
+      set: () => PROPS[s.m],
+      text: () => typeof s.t === 'string' && s.t,
+      shape: () => SHAPES[s.s],
+      icon: () => ICON[s.s],
+      pic: () => PIX[s.i],
+      tree: () => TREES[s.i],
+      box: () => KEYS.includes(s.b),
+      item: () => GAME.i[s.n]?.[s.v],
+      glb: () =>
+        Array.isArray(s.p) && s.p.length && s.p.length <= 200 && s.p.every((q) => MESH[q.m] && (!q.i || PIX[q.i]) && hexRe.test(q.c)),
+    }[s.k]?.();
+  const tidyL = (l) =>
+    (Array.isArray(l) ? l : [])
+      .filter(
+        (l) =>
+          l &&
+          ['shape', 'icon', 'text', 'pic'].includes(l.k) &&
+          (l.k !== 'shape' || SHAPES[l.sh2]) &&
+          (l.k !== 'icon' || ICON[l.ic]) &&
+          (l.k !== 'pic' || PIX[l.img]),
+      )
+      .slice(0, 40)
+      .map((l) => {
+        const o = fill2(newLayer(l.k), l);
+        if (l.k === 'shape') o.sh2 = l.sh2;
+        if (l.k === 'icon') o.ic = l.ic;
+        if (l.k === 'pic') Object.assign(o, { img: l.img, cutout: '' });
+        if (l.k === 'text')
+          Object.assign(o, { text: String(l.text ?? '').slice(0, 24) || 'TEXT', font: FNT[l.font] ? l.font : 0, gap: 0, bend: 0, fh: 15 });
+        for (const k of ['x', 'y', 'w', 'h', 'rot', 'op', 'line']) if (!Number.isFinite(o[k])) o[k] = newLayer(l.k)[k];
+        o.w = clamp(o.w, 0.5, 200);
+        o.h = clamp(o.h, 0.5, 200);
+        o.over = true;
+        o.fill = 'one';
+        return o;
+      });
   function tidyMine(d) {
     const z = MY0(),
       n = fill2(z, d ?? {}),
@@ -6826,30 +9889,52 @@
     if (n.base === 'img' && !PIX[n.img]) n.base = 'col';
     if (!TX[n.tx] || isMine(n.tx)) n.tx = z.tx;
     n.name = String(n.name).slice(0, 40);
-    n.L = (Array.isArray(d?.L) ? d.L : [])
-      .filter(
-        (l) =>
-          l &&
-          ['shape', 'icon', 'text', 'pic'].includes(l.k) &&
-          (l.k !== 'shape' || SHAPES[l.sh2]) &&
-          (l.k !== 'icon' || ICON[l.ic]) &&
-          (l.k !== 'pic' || PIX[l.img]),
-      )
-      .slice(0, 40)
-      .map((l) => {
-        const o = fill2(newLayer(l.k), l);
-        if (l.k === 'shape') o.sh2 = l.sh2;
-        if (l.k === 'icon') o.ic = l.ic;
-        if (l.k === 'pic') Object.assign(o, { img: l.img, cutout: '' });
-        if (l.k === 'text')
-          Object.assign(o, { text: String(l.text ?? '').slice(0, 24) || 'TEXT', font: FNT[l.font] ? l.font : 0, gap: 0, bend: 0, fh: 15 });
-        for (const k of ['x', 'y', 'w', 'h', 'rot', 'op', 'line']) if (!Number.isFinite(o[k])) o[k] = newLayer(l.k)[k];
-        o.w = clamp(o.w, 0.5, 200);
-        o.h = clamp(o.h, 0.5, 200);
-        o.over = true;
-        o.fill = 'one';
-        return o;
+    n.L = tidyL(d?.L);
+    n.card.L = tidyL(d?.card?.L);
+    n.TR = Object.fromEntries(
+      Object.keys(TREES)
+        .filter((i) => d?.TR?.[i])
+        .map((i) => {
+          const q = fill2(TREE0(), d.TR[i]);
+          for (const [k, [a, b]] of Object.entries(TRANGE)) q[k] = Number.isFinite(q[k]) ? clamp(q[k], a, b) : TREE0()[k];
+          hexOk(q, 'col', '#7fb04a');
+          hexOk(q, 'dotc', '#ff8fc3');
+          one(q, 'm', ['keep', 'none', 'pic'], 'keep');
+          if (q.m === 'pic' && !PIX[q.img]) q.m = 'keep';
+          q.L = tidyL(d.TR[i].L);
+          return [i, q];
+        })
+        .filter(([, q]) => !treeSame(q)),
+    );
+    n.D = (Array.isArray(d?.D) ? d.D : [])
+      .filter((o) => o && okSrc(o.s))
+      .slice(0, 120)
+      .map((o) => {
+        const z = OBJ0(),
+          q = fill2(z, o);
+        q.s = copy(o.s);
+        if (q.s.k === 'text') {
+          q.s.t = q.s.t.slice(0, 24);
+          q.s.f = FNT[q.s.f] ? q.s.f : 0;
+        }
+        for (const [k, [a, b]] of Object.entries(ORANGE)) q[k] = Number.isFinite(q[k]) ? clamp(q[k], a, b) : z[k];
+        for (const k of ['sc', 'sx', 'sy', 'sz']) if (!q[k]) q[k] = 100;
+        q.id = /^o\w+$/.test(o.id) ? o.id : nid();
+        q.name = String(q.name).slice(0, 40) || nameOf3(q.s);
+        one(q, 'on', ['t', 'h'], 'h');
+        if (!GAME.mod[q.at]) q.at = geoFor(q.on);
+        q.c = Object.fromEntries(Object.entries(o.c ?? {}).filter(([k, v]) => /^\d+$/.test(k) && hexRe.test(v)));
+        hexOk(q.m, 'col', '#c8102e');
+        q.m.tint = clamp(+q.m.tint || 0, 0, 100);
+        q.m.sc = clamp(+q.m.sc || 100, 20, 300);
+        if (q.m.t === 'img' ? !PIX[q.m.img] : !['own', 'plate'].includes(q.m.t) && (!TX[q.m.t] || isMine(q.m.t))) q.m.t = 'own';
+        return q;
       });
+    const ids = new Set();
+    for (const o of n.D) {
+      if (ids.has(o.id)) o.id = nid();
+      ids.add(o.id);
+    }
     return n;
   }
   /* the picture of a paint before it goes on the tank */
@@ -7362,224 +10447,247 @@
           stud(x, 22 + i * 30, 11.3 + j * 33.4, 3.1, col);
         }
     }
-    if (q.brush) {
-      const BW = 12.5,
-        tip = mk(W, H),
-        y = tip.getContext('2d');
+    const piece = (t, cx, cy, f) => {
+      const o = mk(W, H),
+        y = o.getContext('2d');
+      y.imageSmoothingQuality = 'high';
       y.scale(k, k);
-      const put = (z) => {
-        z.translate(103, 51);
-        z.rotate(0.53);
-      };
-      y.fillStyle = cover(y, 100, 4, 44, 44);
-      y.save();
-      put(y);
-      y.beginPath();
-      y.moveTo(-BW + 0.5, -14);
-      for (let a = -BW + 0.5; a <= BW; a += 0.55) y.lineTo(a, -17 - R() * 9 + Math.abs(a) * 0.25);
-      y.lineTo(BW, -36);
-      for (let a = BW; a >= -BW; a -= 1) y.lineTo(a, -41.5 + (a / BW) ** 2 * 2 - R() * 1.6);
-      y.closePath();
-      y.fill();
-      const lg = y.createLinearGradient(-BW, 0, BW, 0);
-      lg.addColorStop(0, '#0005');
-      lg.addColorStop(0.3, '#fff5');
-      lg.addColorStop(0.6, '#0000');
-      lg.addColorStop(1, '#0006');
-      y.globalCompositeOperation = 'source-atop';
-      y.fillStyle = lg;
-      y.fillRect(-BW, -46, 2 * BW, 40);
-      y.lineWidth = 0.22;
-      for (let i = 0; i < 90; i++) {
-        const a = (R() * 2 - 1) * BW,
-          b = -40 + R() * 16;
-        y.strokeStyle = R() > 0.5 ? '#fff4' : '#0003';
+      f(y);
+      x.save();
+      x.translate(cx + t.x, cy + t.y);
+      x.rotate((t.r * Math.PI) / 180);
+      x.scale(t.k / 100, t.k / 100);
+      x.translate(-cx, -cy);
+      x.drawImage(o, 0, 0, W / k, H / k);
+      x.restore();
+    };
+    if (q.brush)
+      piece(q.bt, 103, 51, (x) => {
+        const BW = 12.5,
+          tip = mk(W, H),
+          y = tip.getContext('2d');
+        y.scale(k, k);
+        const put = (z) => {
+          z.translate(103, 51);
+          z.rotate(0.53);
+        };
+        y.fillStyle = cover(y, 100, 4, 44, 44);
+        y.save();
+        put(y);
         y.beginPath();
-        y.moveTo(a, b);
-        y.lineTo(a * 0.98, b + 5 + R() * 7);
-        y.stroke();
-      }
-      y.restore();
-      x.save();
-      put(x);
-      x.shadowColor = '#000a';
-      x.shadowBlur = 2.6 * k;
-      x.shadowOffsetX = 1.4 * k;
-      x.shadowOffsetY = 1.6 * k;
-      const wood = new Path2D(
-          'M-12 3C-12 8 -5 8.500 -3.700 15C-3 20 -4.600 27 -4.300 35C-4 42 -3 45.500 0 45.500C3 45.500 4 42 4.300 35C4.600 27 3 20 3.700 15C5 8.500 12 8 12 3Z',
-        ),
-        g = x.createLinearGradient(-9, 0, 9, 0);
-      g.addColorStop(0, dark(q.wood, 0.55));
-      g.addColorStop(0.38, light(q.wood, 0.28));
-      g.addColorStop(0.55, q.wood);
-      g.addColorStop(1, dark(q.wood, 0.6));
-      x.fillStyle = g;
-      x.fill(wood);
-      x.shadowColor = 'transparent';
-      x.save();
-      x.clip(wood);
-      x.lineWidth = 0.3;
-      for (let i = 0; i < 16; i++) {
-        const a = -8 + i;
-        x.strokeStyle = '#0002';
-        x.beginPath();
-        x.moveTo(a, 2);
-        x.bezierCurveTo(a * 0.4, 14, a * 0.6, 30, a * 0.45, 46);
-        x.stroke();
-      }
-      x.restore();
-      x.fillStyle = '#0c0a08';
-      x.beginPath();
-      x.arc(0, 40.5, 1.5, 0, 7);
-      x.fill();
-      const br = x.createLinearGradient(0, -8, 0, -34);
-      br.addColorStop(0, '#4a2a14');
-      br.addColorStop(0.5, '#a87346');
-      br.addColorStop(1, '#e2c39a');
-      x.fillStyle = br;
-      x.fillRect(-BW + 0.4, -34, 2 * BW - 0.8, 28);
-      x.lineWidth = 0.25;
-      for (let i = 0; i < 130; i++) {
-        const a = (R() * 2 - 1) * (BW - 0.6);
-        x.strokeStyle = R() > 0.5 ? '#2a140866' : '#ffe2b84d';
-        x.beginPath();
-        x.moveTo(a, -9);
-        x.lineTo(a + R() - 0.5, -20 - R() * 14);
-        x.stroke();
-      }
-      const f = x.createLinearGradient(-BW, 0, BW, 0);
-      for (const [o, v] of [
-        [0, '#4d4644'],
-        [0.12, '#c9c0bd'],
-        [0.3, '#8d8481'],
-        [0.52, '#f1ebe8'],
-        [0.7, '#a59c99'],
-        [0.9, '#6d6461'],
-        [1, '#3a3432'],
-      ])
-        f.addColorStop(o, v);
-      x.fillStyle = f;
-      x.fillRect(-BW, -9, 2 * BW, 13);
-      x.fillStyle = '#0006';
-      for (const a of [-7.4, 1.8]) x.fillRect(-BW, a, 2 * BW, 0.5);
-      x.fillStyle = '#fff8';
-      for (const a of [-6.9, 2.3]) x.fillRect(-BW, a, 2 * BW, 0.4);
-      x.fillStyle = '#0005';
-      for (const a of [-8, 0, 8]) {
-        x.beginPath();
-        x.arc(a, -2.5, 0.8, 0, 7);
-        x.fill();
-      }
-      x.restore();
-      x.save();
-      x.setTransform(1, 0, 0, 1, 0, 0);
-      x.drawImage(tip, 0, 0);
-      x.restore();
-    }
-    if (q.can !== 'none') {
-      const [L, r, T1, B1, ry] = [31, 72, 49, 91, 3.8],
-        m = (L + r) / 2,
-        hw = (r - L) / 2,
-        body = new Path2D(),
-        g = x.createLinearGradient(L, 0, r, 0);
-      body.moveTo(L, T1);
-      body.lineTo(L, B1);
-      body.ellipse(m, B1, hw, ry, 0, Math.PI, 0, true);
-      body.lineTo(r, T1);
-      body.closePath();
-      for (const [o, v] of [
-        [0, '#171717'],
-        [0.07, '#6d6d6d'],
-        [0.14, '#3a3a3a'],
-        [0.28, '#8f8f8f'],
-        [0.42, '#f4f4f4'],
-        [0.5, '#ffffff'],
-        [0.58, '#a5a5a5'],
-        [0.72, '#565656'],
-        [0.84, '#b9b9b9'],
-        [0.93, '#4a4a4a'],
-        [1, '#121212'],
-      ])
-        g.addColorStop(o, v);
-      x.save();
-      x.shadowColor = '#000b';
-      x.shadowBlur = 3 * k;
-      x.shadowOffsetX = 0.6 * k;
-      x.shadowOffsetY = 1.4 * k;
-      x.fillStyle = g;
-      x.fill(body);
-      x.restore();
-      x.save();
-      x.clip(body);
-      const ring = (a, col, w) => {
-        x.lineWidth = w;
-        x.strokeStyle = col;
-        x.beginPath();
-        x.ellipse(m, a, hw, ry, 0, 0, Math.PI);
-        x.stroke();
-      };
-      if (q.can === 'label') {
+        y.moveTo(-BW + 0.5, -14);
+        for (let a = -BW + 0.5; a <= BW; a += 0.55) y.lineTo(a, -17 - R() * 9 + Math.abs(a) * 0.25);
+        y.lineTo(BW, -36);
+        for (let a = BW; a >= -BW; a -= 1) y.lineTo(a, -41.5 + (a / BW) ** 2 * 2 - R() * 1.6);
+        y.closePath();
+        y.fill();
+        const lg = y.createLinearGradient(-BW, 0, BW, 0);
+        lg.addColorStop(0, '#0005');
+        lg.addColorStop(0.3, '#fff5');
+        lg.addColorStop(0.6, '#0000');
+        lg.addColorStop(1, '#0006');
+        y.globalCompositeOperation = 'source-atop';
+        y.fillStyle = lg;
+        y.fillRect(-BW, -46, 2 * BW, 40);
+        y.lineWidth = 0.22;
+        for (let i = 0; i < 90; i++) {
+          const a = (R() * 2 - 1) * BW,
+            b = -40 + R() * 16;
+          y.strokeStyle = R() > 0.5 ? '#fff4' : '#0003';
+          y.beginPath();
+          y.moveTo(a, b);
+          y.lineTo(a * 0.98, b + 5 + R() * 7);
+          y.stroke();
+        }
+        y.restore();
         x.save();
+        put(x);
+        x.shadowColor = '#000a';
+        x.shadowBlur = 2.6 * k;
+        x.shadowOffsetX = 1.4 * k;
+        x.shadowOffsetY = 1.6 * k;
+        const wood = new Path2D(
+            'M-12 3C-12 8 -5 8.500 -3.700 15C-3 20 -4.600 27 -4.300 35C-4 42 -3 45.500 0 45.500C3 45.500 4 42 4.300 35C4.600 27 3 20 3.700 15C5 8.500 12 8 12 3Z',
+          ),
+          g = x.createLinearGradient(-9, 0, 9, 0);
+        g.addColorStop(0, dark(q.wood, 0.55));
+        g.addColorStop(0.38, light(q.wood, 0.28));
+        g.addColorStop(0.55, q.wood);
+        g.addColorStop(1, dark(q.wood, 0.6));
+        x.fillStyle = g;
+        x.fill(wood);
+        x.shadowColor = 'transparent';
+        x.save();
+        x.clip(wood);
+        x.lineWidth = 0.3;
+        for (let i = 0; i < 16; i++) {
+          const a = -8 + i;
+          x.strokeStyle = '#0002';
+          x.beginPath();
+          x.moveTo(a, 2);
+          x.bezierCurveTo(a * 0.4, 14, a * 0.6, 30, a * 0.45, 46);
+          x.stroke();
+        }
+        x.restore();
+        x.fillStyle = '#0c0a08';
         x.beginPath();
-        x.moveTo(L, 57);
-        x.ellipse(m, 57, hw, ry, 0, Math.PI, 0, true);
-        x.lineTo(r, 85);
-        x.ellipse(m, 85, hw, ry, 0, 0, Math.PI);
-        x.closePath();
-        x.clip();
-        for (let a = 0; a < 82; a++) {
-          const u = -1 + a / 41,
-            s = (Math.asin(clamp(u, -1, 1)) / Math.PI) * 2,
-            dy = Math.sqrt(1 - u * u) * ry;
+        x.arc(0, 40.5, 1.5, 0, 7);
+        x.fill();
+        const br = x.createLinearGradient(0, -8, 0, -34);
+        br.addColorStop(0, '#4a2a14');
+        br.addColorStop(0.5, '#a87346');
+        br.addColorStop(1, '#e2c39a');
+        x.fillStyle = br;
+        x.fillRect(-BW + 0.4, -34, 2 * BW - 0.8, 28);
+        x.lineWidth = 0.25;
+        for (let i = 0; i < 130; i++) {
+          const a = (R() * 2 - 1) * (BW - 0.6);
+          x.strokeStyle = R() > 0.5 ? '#2a140866' : '#ffe2b84d';
+          x.beginPath();
+          x.moveTo(a, -9);
+          x.lineTo(a + R() - 0.5, -20 - R() * 14);
+          x.stroke();
+        }
+        const f = x.createLinearGradient(-BW, 0, BW, 0);
+        for (const [o, v] of [
+          [0, '#4d4644'],
+          [0.12, '#c9c0bd'],
+          [0.3, '#8d8481'],
+          [0.52, '#f1ebe8'],
+          [0.7, '#a59c99'],
+          [0.9, '#6d6461'],
+          [1, '#3a3432'],
+        ])
+          f.addColorStop(o, v);
+        x.fillStyle = f;
+        x.fillRect(-BW, -9, 2 * BW, 13);
+        x.fillStyle = '#0006';
+        for (const a of [-7.4, 1.8]) x.fillRect(-BW, a, 2 * BW, 0.5);
+        x.fillStyle = '#fff8';
+        for (const a of [-6.9, 2.3]) x.fillRect(-BW, a, 2 * BW, 0.4);
+        x.fillStyle = '#0005';
+        for (const a of [-8, 0, 8]) {
+          x.beginPath();
+          x.arc(a, -2.5, 0.8, 0, 7);
+          x.fill();
+        }
+        x.restore();
+        x.save();
+        x.setTransform(1, 0, 0, 1, 0, 0);
+        x.drawImage(tip, 0, 0);
+        x.restore();
+      });
+    if (q.can !== 'none')
+      piece(q.ct, 51.5, 70, (x) => {
+        const [L, r, T1, B1, ry] = [31, 72, 49, 91, 3.8],
+          m = (L + r) / 2,
+          hw = (r - L) / 2,
+          body = new Path2D(),
+          g = x.createLinearGradient(L, 0, r, 0);
+        body.moveTo(L, T1);
+        body.lineTo(L, B1);
+        body.ellipse(m, B1, hw, ry, 0, Math.PI, 0, true);
+        body.lineTo(r, T1);
+        body.closePath();
+        for (const [o, v] of [
+          [0, '#171717'],
+          [0.07, '#6d6d6d'],
+          [0.14, '#3a3a3a'],
+          [0.28, '#8f8f8f'],
+          [0.42, '#f4f4f4'],
+          [0.5, '#ffffff'],
+          [0.58, '#a5a5a5'],
+          [0.72, '#565656'],
+          [0.84, '#b9b9b9'],
+          [0.93, '#4a4a4a'],
+          [1, '#121212'],
+        ])
+          g.addColorStop(o, v);
+        x.save();
+        x.shadowColor = '#000b';
+        x.shadowBlur = 3 * k;
+        x.shadowOffsetX = 0.6 * k;
+        x.shadowOffsetY = 1.4 * k;
+        x.fillStyle = g;
+        x.fill(body);
+        x.restore();
+        x.save();
+        x.clip(body);
+        const ring = (a, col, w) => {
+          x.lineWidth = w;
+          x.strokeStyle = col;
+          x.beginPath();
+          x.ellipse(m, a, hw, ry, 0, 0, Math.PI);
+          x.stroke();
+        };
+        if (q.can === 'label') {
           x.save();
           x.beginPath();
-          x.rect(m + u * hw - 0.05, 50, 0.62, 48);
+          x.moveTo(L, 57);
+          x.ellipse(m, 57, hw, ry, 0, Math.PI, 0, true);
+          x.lineTo(r, 85);
+          x.ellipse(m, 85, hw, ry, 0, 0, Math.PI);
+          x.closePath();
           x.clip();
-          x.translate(m + u * hw - (m + s * hw * 1.2), dy - ry);
-          x.fillStyle = cover(x, L - 4, 58, 49, 33);
-          x.fillRect(0, 40, 164, 70);
+          for (let a = 0; a < 82; a++) {
+            const u = -1 + a / 41,
+              s = (Math.asin(clamp(u, -1, 1)) / Math.PI) * 2,
+              dy = Math.sqrt(1 - u * u) * ry;
+            x.save();
+            x.beginPath();
+            x.rect(m + u * hw - 0.05, 50, 0.62, 48);
+            x.clip();
+            x.translate(m + u * hw - (m + s * hw * 1.2), dy - ry);
+            x.fillStyle = cover(x, L - 4, 58, 49, 33);
+            x.fillRect(0, 40, 164, 70);
+            x.restore();
+          }
+          x.globalAlpha = 0.62;
+          x.globalCompositeOperation = 'hard-light';
+          x.fillStyle = g;
+          x.fillRect(L, 50, r - L, 50);
           x.restore();
-        }
-        x.globalAlpha = 0.62;
-        x.globalCompositeOperation = 'hard-light';
-        x.fillStyle = g;
-        x.fillRect(L, 50, r - L, 50);
+          ring(57, '#0009', 0.6);
+          ring(85, '#0009', 0.6);
+        } else
+          for (let a = 57.5; a < 86; a += 2) {
+            ring(a, '#0008', 0.75);
+            ring(a + 0.8, '#fff6', 0.5);
+          }
         x.restore();
-        ring(57, '#0009', 0.6);
-        ring(85, '#0009', 0.6);
-      } else
-        for (let a = 57.5; a < 86; a += 2) {
-          ring(a, '#0008', 0.75);
-          ring(a + 0.8, '#fff6', 0.5);
-        }
+        x.fillStyle = g;
+        x.beginPath();
+        x.ellipse(m, T1, hw + 0.7, ry + 0.5, 0, 0, 7);
+        x.fill();
+        x.strokeStyle = '#0009';
+        x.lineWidth = 0.4;
+        x.stroke();
+        const lid = x.createLinearGradient(L, T1 - 3, r, T1 + 3);
+        lid.addColorStop(0, '#2b2b2b');
+        lid.addColorStop(0.5, '#a8a8a8');
+        lid.addColorStop(1, '#3a3a3a');
+        x.fillStyle = lid;
+        x.beginPath();
+        x.ellipse(m, T1 + 0.1, hw - 2, ry - 0.9, 0, 0, 7);
+        x.fill();
+        x.strokeStyle = '#0007';
+        x.stroke();
+        x.fillStyle = '#0a0a0a99';
+        x.beginPath();
+        x.ellipse(m, T1 + 0.4, hw - 5.5, ry - 2, 0, 0, 7);
+        x.fill();
+        x.lineWidth = 1;
+        x.strokeStyle = g;
+        x.beginPath();
+        x.ellipse(m, B1 - 0.2, hw + 0.2, ry, 0, 0.05, Math.PI - 0.05);
+        x.stroke();
+      });
+    if (q.L.length) {
+      x.save();
+      x.translate(82, H / k / 2);
+      x.scale(164 / 64, 164 / 64);
+      for (const l of q.L) putLayer(x, { ...l, over: true }, W, null);
       x.restore();
-      x.fillStyle = g;
-      x.beginPath();
-      x.ellipse(m, T1, hw + 0.7, ry + 0.5, 0, 0, 7);
-      x.fill();
-      x.strokeStyle = '#0009';
-      x.lineWidth = 0.4;
-      x.stroke();
-      const lid = x.createLinearGradient(L, T1 - 3, r, T1 + 3);
-      lid.addColorStop(0, '#2b2b2b');
-      lid.addColorStop(0.5, '#a8a8a8');
-      lid.addColorStop(1, '#3a3a3a');
-      x.fillStyle = lid;
-      x.beginPath();
-      x.ellipse(m, T1 + 0.1, hw - 2, ry - 0.9, 0, 0, 7);
-      x.fill();
-      x.strokeStyle = '#0007';
-      x.stroke();
-      x.fillStyle = '#0a0a0a99';
-      x.beginPath();
-      x.ellipse(m, T1 + 0.4, hw - 5.5, ry - 2, 0, 0, 7);
-      x.fill();
-      x.lineWidth = 1;
-      x.strokeStyle = g;
-      x.beginPath();
-      x.ellipse(m, B1 - 0.2, hw + 0.2, ry, 0, 0.05, Math.PI - 0.05);
-      x.stroke();
     }
     return c;
   }
@@ -7668,6 +10776,7 @@
     barMine();
     studio.keep();
   }
+  const lite = () => ['theme', 'obj', 'trees', 'card'].includes(MKS.tab);
   function touchMine(quiet) {
     putMine(MKS.draft, DRAFT);
     paint3();
@@ -7690,12 +10799,12 @@
     mSnap();
     if (ui) drawMaker();
   };
-  async function openMaker(from, id = null, tab = 'paint') {
+  async function openMaker(from, id = null, tab = 'theme') {
     // from: a paint to start with, id: the saved paint it replaces
     const p = tidyMine(copy(from ?? { ...MY0(), name: '' }));
-    await ready(usedIn(JSON.stringify(p)));
+    await Promise.all([ready(usedIn(JSON.stringify(p))), treesReady()]);
     if (!MKS.open) MKS.from = isMine(garage.paint) && garage.paint === DRAFT ? 'g-green' : garage.paint;
-    Object.assign(MKS, { draft: p, open: true, id, tab, layer: null });
+    Object.assign(MKS, { draft: p, open: true, id, tab, layer: null, obj: null });
     mU = [];
     mR = [];
     putMine(p, DRAFT);
@@ -7753,6 +10862,12 @@
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^\w (),'&-]+/g, ' ')
       .trim() || 'my-paint';
+  const b64 = (a) => {
+    const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    let s = '';
+    for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768));
+    return btoa(s);
+  };
   const packMine = (p) => {
     const { id, ...o } = p,
       j = JSON.stringify(o);
@@ -7760,6 +10875,11 @@
       app: 'event-box-paint',
       v: 1,
       paint: o,
+      meshes: Object.fromEntries(
+        Object.entries(MESH)
+          .filter(([k]) => j.includes(`"${k}"`))
+          .map(([k, a]) => [k, b64(a)]),
+      ),
       pics: Object.fromEntries(
         Object.entries(PIX)
           .filter(([k]) => j.includes(`"${k}"`))
@@ -7775,6 +10895,12 @@
       for (const [k, u] of Object.entries(d.pics ?? {})) {
         if (!/^data:image\/(png|jpeg|webp);/.test(u) || !/^[\w-]+$/.test(k)) throw 0;
         j = j.replaceAll(`"${k}"`, `"${await keepPic(u)}"`);
+      }
+      for (const [k, a] of Object.entries(d.meshes ?? {})) {
+        if (!/^\w+$/.test(k)) throw 0;
+        const v = new Float32Array(Uint8Array.from(atob(a), (c) => c.charCodeAt(0)).buffer);
+        if (v.length % 24) throw 0;
+        j = j.replaceAll(`"${k}"`, `"${keepMesh(v)}"`);
       }
       await openMaker(JSON.parse(j));
       mkSay('Paint opened. Give it a name and save it.');
@@ -7792,9 +10918,24 @@
     const m = E('mkMsg');
     if (m) m.textContent = t;
   };
-  let cardTimer = 0;
+  let cardTimer = 0,
+    treeTimer = 0;
   const cardSoon = () => {
     clearTimeout(cardTimer);
+    if (draftOn() && MKS.tab === 'trees') {
+      clearTimeout(treeTimer);
+      treeTimer = setTimeout(() => {
+        for (const c of E('mk').querySelectorAll('canvas[data-tree]')) {
+          const t = MKS.draft?.TR[c.dataset.tree],
+            x = c.getContext('2d');
+          x.clearRect(0, 0, 200, 180);
+          if (t?.m === 'none' || !treeBase[c.dataset.tree]) continue;
+          const z = treePic(c.dataset.tree, t),
+            k = Math.min(190 / z.width, 170 / z.height);
+          x.drawImage(z, 100 - (z.width * k) / 2, 176 - z.height * k, z.width * k, z.height * k);
+        }
+      }, 60);
+    }
     const c = E('mkCard');
     if (c && MKS.draft)
       cardTimer = setTimeout(
@@ -7822,7 +10963,7 @@
       key = box.contains(act) ? act.ariaLabel || act.textContent : null,
       y = E('pn').scrollTop;
     const s = (n, o, k, a, b, u = '', st = 1) => {
-      const out = el('output', { textContent: o[k] + u }),
+      const out = el('output', { textContent: Math.round(o[k]) + u }),
         i = el('input', {
           type: 'range',
           min: a,
@@ -7831,14 +10972,17 @@
           value: o[k],
           ariaLabel: n,
           oninput: () => {
-            live = true;
             o[k] = +i.value;
             out.textContent = i.value + u;
+            if (lite()) return touchLite();
+            live = true;
             touchMine();
           },
           onchange: () => {
-            live = false;
-            touchMine(true);
+            if (!lite()) {
+              live = false;
+              touchMine(true);
+            }
             mSnap();
           },
         });
@@ -7851,13 +10995,16 @@
           ariaLabel: n,
           title: n,
           oninput: (e) => {
-            live = true;
             o[k] = e.target.value;
+            if (lite()) return touchLite();
+            live = true;
             touchMine();
           },
           onchange: () => {
-            live = false;
-            touchMine(true);
+            if (!lite()) {
+              live = false;
+              touchMine(true);
+            }
             mSnap();
           },
         }),
@@ -7936,13 +11083,177 @@
         s('Texture size', m, 'sc', 20, 300, '%'),
       ];
     };
-    const l = p.L.find((q) => q.id === MKS.layer),
-      add = (q) =>
-        mSet(() => {
-          q.over = true;
-          p.L.push(q);
-          MKS.layer = q.id;
-        });
+    const place3 = (o, w) =>
+      el(
+        'details',
+        {
+          open: MKS.pin === w,
+          ontoggle: (e) => {
+            if (e.target.open) MKS.pin = w;
+            else if (MKS.pin === w) MKS.pin = 0;
+          },
+        },
+        el('summary', { textContent: w === 'can' ? 'Move the can' : 'Move the brush' }),
+        s('Size', o, 'k', 20, 250, '%'),
+        s('Turn', o, 'r', -180, 180, '°'),
+        s('Left / right', o, 'x', -150, 150),
+        s('Up / down', o, 'y', -100, 100),
+      );
+    const layersOf = (title, list) => {
+      const l = list.find((q) => q.id === MKS.layer),
+        add = (q) =>
+          mSet(() => {
+            q.over = true;
+            list.push(q);
+            MKS.layer = q.id;
+          });
+      return sec(
+        title,
+        btns(
+          btn('Text', () => {
+            const t = newLayer('text', { name: 'Text', text: 'TANKI', font: 0, gap: 0, bend: 0, c: '#ffffff', line: 1, h: 15, fh: 15 });
+            fitText(t);
+            add(t);
+          }),
+          btn('Picture', () =>
+            askPic(async (f) => {
+              const id = await keepPic(f),
+                i = PIX[id],
+                k = 34 / Math.max(i.width, i.height);
+              add(newLayer('pic', { name: 'Picture', img: id, w: i.width * k, h: i.height * k, cutout: '' }));
+            }),
+          ),
+          ...[
+            ['shape', 'Shapes'],
+            ['icon', 'Icons'],
+          ].map(([k, n]) => {
+            const b = btn(
+              n,
+              () => {
+                MKS.add = MKS.add === k ? '' : k;
+                drawMaker();
+              },
+              { className: 'tog' },
+            );
+            b.setAttribute('aria-pressed', MKS.add === k);
+            return b;
+          }),
+        ),
+        MKS.add === 'shape' &&
+          el(
+            'div',
+            { className: 'pick six' },
+            Object.entries(SHAPES).map(([k, [n, f]]) =>
+              el(
+                'button',
+                { title: n, ariaLabel: n, onclick: () => add(newLayer('shape', { name: n, sh2: k, c: '#ffffff' })) },
+                tiny((x) => {
+                  x.fillStyle = '#23513b';
+                  x.fill(f(), 'evenodd');
+                }),
+              ),
+            ),
+          ),
+        MKS.add === 'icon' &&
+          el(
+            'div',
+            { className: 'pick six' },
+            PICS.map((k) =>
+              el(
+                'button',
+                {
+                  title: iconName(k),
+                  ariaLabel: iconName(k),
+                  onclick: () => add(newLayer('icon', { name: iconName(k), ic: k, c: '#ffb400', w: 30, h: 30 })),
+                },
+                tiny((x) => ICON[k](x, '#ffb400')),
+              ),
+            ),
+          ),
+        ...[...list].reverse().map((q) => {
+          const b = btn(q.k === 'text' ? `“${q.text}”` : q.name, () => {
+              MKS.layer = MKS.layer === q.id ? null : q.id;
+              drawMaker();
+            }),
+            i = list.indexOf(q);
+          b.setAttribute('aria-pressed', q === l);
+          return el(
+            'div',
+            { className: 'lay' },
+            b,
+            btn(
+              '↑',
+              () =>
+                mSet(() => {
+                  [list[i], list[i + 1]] = [list[i + 1], list[i]];
+                }),
+              { ariaLabel: 'Move up', title: 'Move up', disabled: i === list.length - 1 },
+            ),
+            btn(
+              '✕',
+              () =>
+                mSet(() => {
+                  list.splice(i, 1);
+                }),
+              { title: 'Delete', ariaLabel: 'Delete ' + q.name },
+            ),
+          );
+        }),
+        l && [
+          l.k === 'text' &&
+            row(
+              'Text',
+              el('input', {
+                type: 'text',
+                maxLength: 24,
+                value: l.text,
+                ariaLabel: 'Text',
+                oninput: (e) => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  l.text = v;
+                  fitText(l);
+                  lite() ? touchLite() : touchMine();
+                },
+              }),
+            ),
+          l.k === 'text' &&
+            row(
+              'Font',
+              el(
+                'select',
+                {
+                  ariaLabel: 'Font',
+                  onchange: (e) =>
+                    mSet(() => {
+                      l.font = +e.target.value;
+                      fitText(l);
+                    }),
+                },
+                FNT.map(([n], i) => new Option(n, i, false, i === l.font)),
+              ),
+            ),
+          l.k !== 'pic' && row('Colour', color('Colour of this layer', l, 'c')),
+          (() => {
+            const o = {
+              get z() {
+                return Math.round(Math.max(l.w, l.h));
+              },
+              set z(v) {
+                const k = v / Math.max(l.w, l.h);
+                l.w *= k;
+                l.h *= k;
+              },
+            };
+            return s('Size of this layer', o, 'z', 4, 90);
+          })(),
+          s('Turn this layer', l, 'rot', -180, 180, '°'),
+          s('Left / right of this layer', l, 'x', -32, 32),
+          s('Up / down of this layer', l, 'y', -32, 32),
+          s('Strength', l, 'op', 5, 100, '%'),
+        ],
+      );
+    };
     const T3 = {
       paint: () => [
         sec(
@@ -7965,152 +11276,7 @@
                   });
                 }),
         ),
-        sec(
-          'Add to the paint',
-          btns(
-            btn('Text', () => {
-              const t = newLayer('text', { name: 'Text', text: 'TANKI', font: 0, gap: 0, bend: 0, c: '#ffffff', line: 1, h: 15, fh: 15 });
-              fitText(t);
-              add(t);
-            }),
-            btn('Picture', () =>
-              askPic(async (f) => {
-                const id = await keepPic(f),
-                  i = PIX[id],
-                  k = 34 / Math.max(i.width, i.height);
-                add(newLayer('pic', { name: 'Picture', img: id, w: i.width * k, h: i.height * k, cutout: '' }));
-              }),
-            ),
-            ...[
-              ['shape', 'Shapes'],
-              ['icon', 'Icons'],
-            ].map(([k, n]) => {
-              const b = btn(
-                n,
-                () => {
-                  MKS.add = MKS.add === k ? '' : k;
-                  drawMaker();
-                },
-                { className: 'tog' },
-              );
-              b.setAttribute('aria-pressed', MKS.add === k);
-              return b;
-            }),
-          ),
-          MKS.add === 'shape' &&
-            el(
-              'div',
-              { className: 'pick six' },
-              Object.entries(SHAPES).map(([k, [n, f]]) =>
-                el(
-                  'button',
-                  { title: n, ariaLabel: n, onclick: () => add(newLayer('shape', { name: n, sh2: k, c: '#ffffff' })) },
-                  tiny((x) => {
-                    x.fillStyle = '#23513b';
-                    x.fill(f(), 'evenodd');
-                  }),
-                ),
-              ),
-            ),
-          MKS.add === 'icon' &&
-            el(
-              'div',
-              { className: 'pick six' },
-              PICS.map((k) =>
-                el(
-                  'button',
-                  {
-                    title: iconName(k),
-                    ariaLabel: iconName(k),
-                    onclick: () => add(newLayer('icon', { name: iconName(k), ic: k, c: '#ffb400', w: 30, h: 30 })),
-                  },
-                  tiny((x) => ICON[k](x, '#ffb400')),
-                ),
-              ),
-            ),
-          ...[...p.L].reverse().map((q) => {
-            const b = btn(q.k === 'text' ? `“${q.text}”` : q.name, () => {
-                MKS.layer = MKS.layer === q.id ? null : q.id;
-                drawMaker();
-              }),
-              i = p.L.indexOf(q);
-            b.setAttribute('aria-pressed', q === l);
-            return el(
-              'div',
-              { className: 'lay' },
-              b,
-              btn(
-                '↑',
-                () =>
-                  mSet(() => {
-                    [p.L[i], p.L[i + 1]] = [p.L[i + 1], p.L[i]];
-                  }),
-                { ariaLabel: 'Move up', title: 'Move up', disabled: i === p.L.length - 1 },
-              ),
-              btn(
-                '✕',
-                () =>
-                  mSet(() => {
-                    p.L.splice(i, 1);
-                  }),
-                { title: 'Delete', ariaLabel: 'Delete ' + q.name },
-              ),
-            );
-          }),
-          l && [
-            l.k === 'text' &&
-              row(
-                'Text',
-                el('input', {
-                  type: 'text',
-                  maxLength: 24,
-                  value: l.text,
-                  ariaLabel: 'Text',
-                  oninput: (e) => {
-                    const v = e.target.value;
-                    if (!v) return;
-                    l.text = v;
-                    fitText(l);
-                    touchMine();
-                  },
-                }),
-              ),
-            l.k === 'text' &&
-              row(
-                'Font',
-                el(
-                  'select',
-                  {
-                    ariaLabel: 'Font',
-                    onchange: (e) =>
-                      mSet(() => {
-                        l.font = +e.target.value;
-                        fitText(l);
-                      }),
-                  },
-                  FNT.map(([n], i) => new Option(n, i, false, i === l.font)),
-                ),
-              ),
-            l.k !== 'pic' && row('Colour', color('Colour of this layer', l, 'c')),
-            (() => {
-              const o = {
-                get z() {
-                  return Math.round(Math.max(l.w, l.h));
-                },
-                set z(v) {
-                  const k = v / Math.max(l.w, l.h);
-                  l.w *= k;
-                  l.h *= k;
-                },
-              };
-              return s('Size of this layer', o, 'z', 4, 90);
-            })(),
-            s('Turn this layer', l, 'rot', -180, 180, '°'),
-            s('Left / right of this layer', l, 'x', -32, 32),
-            s('Up / down of this layer', l, 'y', -32, 32),
-            s('Strength', l, 'op', 5, 100, '%'),
-          ],
-        ),
+        layersOf('Add to the paint', p.L),
         sec(
           'How it lies on the tank',
           pick({ tile: 'Repeats like a game paint', wrap: 'One big picture' }, p.lie, (v) => {
@@ -8166,6 +11332,7 @@
           'Garage card',
           note('The small picture of your paint, like the ones in the garage of the game.'),
           el('canvas', { id: 'mkCard', width: 656, height: 420, role: 'img', ariaLabel: 'Garage card' }),
+          note('Drag the can, the brush and your own pictures to move them.'),
           row(
             'Paint can',
             el(
@@ -8184,8 +11351,43 @@
               ].map(([v, n]) => new Option(n, v, false, v === p.card.can)),
             ),
           ),
+          p.card.can === 'none'
+            ? el(
+                'button',
+                {
+                  id: 'mkSpot',
+                  onclick: () =>
+                    askPic(async (f) => {
+                      const id = await keepPic(f),
+                        i = PIX[id],
+                        k = 19 / Math.max(i.width, i.height),
+                        q = newLayer('pic', {
+                          name: 'Picture',
+                          img: id,
+                          w: i.width * k,
+                          h: i.height * k,
+                          x: -11.9,
+                          y: 6.8,
+                          cutout: '',
+                          sh: 45,
+                          over: true,
+                        }),
+                        old = p.card.L.find((l) => l.id === MKS.spot);
+                      if (old)
+                        return mSet(() => {
+                          old.img = id;
+                          old.w = q.w;
+                          old.h = q.h;
+                        });
+                      MKS.spot = MKS.layer = q.id;
+                      mSet(() => p.card.L.push(q));
+                    }),
+                },
+                'Put my picture where the can was',
+              )
+            : place3(p.card.ct, 'can'),
           check('Brush', p.card, 'brush'),
-          p.card.brush && row('Handle colour', color('Handle colour', p.card, 'wood')),
+          p.card.brush && [row('Handle colour', color('Handle colour', p.card, 'wood')), place3(p.card.bt, 'brush')],
           check('Rivets on the plate', p.card, 'riv'),
           s('Paint on the plate', p.card, 'cover', 0, 100, '%'),
           s('Metal edge', p.card, 'edge', 0, 14),
@@ -8209,8 +11411,484 @@
           ),
           btns(btn('Save this card', () => garageCard(p).toBlob((b) => save(b, plainName(p.name || 'my-paint') + '-card.png')))),
         ),
+        layersOf('Add to the card', p.card.L),
         sec('What the plate is made of', ...material(p.card.m, 'Plate material')),
       ],
+      theme: () => [
+        sec(
+          'Themes for events',
+          note('A theme changes everything you tick here. After that you can edit every piece on its own.'),
+          el(
+            'div',
+            { className: 'ticks' },
+            Object.entries({ paint: 'Paint and metal', obj: '3D objects', trees: 'Trees', card: 'Garage card' }).map(([k, n]) =>
+              el(
+                'label',
+                { className: 'check' },
+                el('input', {
+                  type: 'checkbox',
+                  checked: MKS.use[k],
+                  ariaLabel: n,
+                  onchange: (e) => {
+                    MKS.use[k] = e.target.checked;
+                  },
+                }),
+                n,
+              ),
+            ),
+          ),
+          el(
+            'div',
+            { className: 'pick themes' },
+            Object.entries(THEMES).map(([k, [n, a, b, m]]) => {
+              const q = btn(n, async () => {
+                  const d = themeDesign(k);
+                  await ready(usedIn(JSON.stringify(d)));
+                  useParts(d, MKS.use);
+                  if (!p.name || Object.values(THEMES).some((q) => p.name === q[0] || p.name === tr(q[0]))) {
+                    MKS.draft.name = tr(n);
+                    touchMine(true);
+                    mSnap();
+                    drawMaker();
+                  }
+                  mkSay('Theme is on your tank. Change anything you like.');
+                }),
+                c = mk(240, 150),
+                x = c.getContext('2d'),
+                g = x.createLinearGradient(0, 0, 240, 150);
+              g.addColorStop(0.5, a);
+              g.addColorStop(0.5, b);
+              x.fillStyle = g;
+              x.fillRect(0, 0, 240, 150);
+              const i = objPic(P3D(m));
+              if (i) {
+                x.shadowColor = '#0009';
+                x.shadowBlur = 14;
+                x.drawImage(i, 50, 5, 140, 140);
+              }
+              q.prepend(c);
+              return q;
+            }),
+          ),
+        ),
+        sec(
+          'Start from my own designs',
+          MKS.list.length
+            ? el(
+                'div',
+                { className: 'btns' },
+                MKS.list.map((q) => btn(q.name, () => useParts(q, MKS.use), { translate: false })),
+              )
+            : note('Every design you save can be used here as a theme.'),
+        ),
+        sec(
+          '',
+          btns(
+            btn(
+              'Remove all 3D objects',
+              () =>
+                mSet(() => {
+                  p.D = [];
+                }),
+              { disabled: !p.D.length },
+            ),
+            btn(
+              'Normal trees',
+              () =>
+                mSet(() => {
+                  p.TR = {};
+                }),
+              { disabled: !Object.keys(p.TR).length },
+            ),
+          ),
+        ),
+      ],
+      obj: () => {
+        const o = objNow(),
+          G = o && modelOf(o.s, o.d, p);
+        if (o) settle(o);
+        const src = (s, n) => {
+            const b = btn(n, () =>
+                MKS.swap && objNow()
+                  ? mSet(() => {
+                      const q = objNow();
+                      Object.assign(q, { s, name: nameOf3(s), c: {}, m: OBJ0().m });
+                      MKS.swap = false;
+                    })
+                  : addObj(thing(s, ...freeSpot(), { sc: 90 })),
+              ),
+              c = objPic(s);
+            b.prepend(c ? again(c) : mk(8));
+            return b;
+          },
+          k = MKS.shelf,
+          L =
+            k === 'Shapes and icons'
+              ? [...Object.keys(SHAPES).map((s) => ({ k: 'shape', s })), ...PICS.map((s) => ({ k: 'icon', s }))]
+              : k === 'Trees of the map'
+                ? Object.keys(TREES).map((i) => ({ k: 'tree', i: +i }))
+                : k === 'Boxes and game items'
+                  ? [...KEYS.map((b) => ({ k: 'box', b })), ...Object.keys(GAME.i).map((n) => ({ k: 'item', n, v: 0 }))]
+                  : Object.keys(PROPS)
+                      .filter((m) => PROPS[m][1] === k)
+                      .map(P3D);
+        const num = (n, key, a, b, u = '') => s(n, o, key, a, b, u);
+        return [
+          sec(
+            'Objects on the tank',
+            note('Drag an object in the 3D view to move it over the tank. Drag next to it to turn the view.'),
+            p.D.length
+              ? [...p.D].reverse().map((q) => {
+                  const b = btn(
+                    q.name,
+                    () => {
+                      MKS.obj = MKS.obj === q.id ? null : q.id;
+                      MKS.swap = false;
+                      drawMaker();
+                      draw3();
+                    },
+                    { translate: !['text', 'glb'].includes(q.s.k) },
+                  );
+                  b.setAttribute('aria-pressed', q === o);
+                  return el(
+                    'div',
+                    { className: 'lay' },
+                    b,
+                    btn(
+                      q.hide ? 'Show' : 'Hide',
+                      () =>
+                        mSet(() => {
+                          q.hide = !q.hide;
+                        }),
+                      { ariaLabel: `${q.hide ? 'Show' : 'Hide'} ${q.name}` },
+                    ),
+                    btn(
+                      '✕',
+                      () => {
+                        if (o === q) MKS.obj = null;
+                        mSet(() => {
+                          p.D = p.D.filter((z) => z !== q);
+                        });
+                      },
+                      { title: 'Delete', ariaLabel: 'Delete ' + q.name },
+                    ),
+                  );
+                })
+              : note('No objects yet. Add one below.'),
+          ),
+          o &&
+            sec(
+              'Chosen object',
+              row(
+                'Name',
+                el('input', {
+                  type: 'text',
+                  maxLength: 40,
+                  value: o.name,
+                  ariaLabel: 'Name of the object',
+                  oninput: (e) => {
+                    o.name = e.target.value || nameOf3(o.s);
+                    touchLite();
+                  },
+                }),
+              ),
+              o.s.k === 'text' && [
+                row(
+                  'Text',
+                  el('input', {
+                    type: 'text',
+                    maxLength: 24,
+                    value: o.s.t,
+                    ariaLabel: '3D text',
+                    oninput: (e) => {
+                      if (!e.target.value.trim()) return;
+                      if (o.name === o.s.t) o.name = e.target.value;
+                      o.s.t = e.target.value;
+                      touchLite();
+                    },
+                  }),
+                ),
+                row(
+                  'Font',
+                  el(
+                    'select',
+                    {
+                      ariaLabel: 'Font',
+                      onchange: (e) =>
+                        mSet(() => {
+                          o.s.f = +e.target.value;
+                        }),
+                    },
+                    FNT.map(([n], i) => new Option(n, i, false, i === o.s.f)),
+                  ),
+                ),
+              ],
+              num('Object size', 'sc', 5, 400, '%'),
+              num('Turn left / right', 'ry', -180, 180, '°'),
+              num('Lean forward / back', 'rx', -180, 180, '°'),
+              num('Lean to the side', 'rz', -180, 180, '°'),
+              num('Move left / right', 'x', -300, 300),
+              num('Move forward / back', 'z', -400, 400),
+              num('Move up / down', 'y', -150, 350),
+              ['text', 'shape', 'icon', 'pic'].includes(o.s.k) && num('Thickness', 'd', 1, 60),
+              el(
+                'details',
+                {
+                  open: MKS.wide,
+                  ontoggle: (e) => {
+                    MKS.wide = e.target.open;
+                  },
+                },
+                el('summary', { textContent: 'Stretch' }),
+                num('Width of the object', 'sx', -300, 300, '%'),
+                num('Height of the object', 'sy', 10, 300, '%'),
+                num('Depth of the object', 'sz', 10, 300, '%'),
+              ),
+              row(
+                'Sits on',
+                segs({ t: 'Turret', h: 'Hull' }, o.on, (v) =>
+                  mSet(() => {
+                    const m = mountOf({ g: geoOf(geoFor('h')) }),
+                      k = v === o.on ? 0 : v === 'h' ? 1 : -1;
+                    o.x += m[0] * k;
+                    o.y += m[1] * k;
+                    o.z += m[2] * k;
+                    o.on = v;
+                    o.at = geoFor(v);
+                  }),
+                ),
+              ),
+              btns(
+                btn('Copy', () => twinObj()),
+                btn('Copy to the other side', () => twinObj(1)),
+                btn('Put on the surface', () =>
+                  mSet(() => {
+                    const y = topAt(geoFor(o.on), o.x, o.z);
+                    if (y !== null) o.y = r1(y);
+                  }),
+                ),
+                btn(
+                  'Replace',
+                  () => {
+                    MKS.swap = !MKS.swap;
+                    drawMaker();
+                  },
+                  { ariaPressed: String(!!MKS.swap), className: 'tog' },
+                ),
+                btn(o.lock ? 'Unlock' : 'Lock', () =>
+                  mSet(() => {
+                    o.lock = !o.lock;
+                  }),
+                ),
+                o.s.k === 'glb' &&
+                  new Set(o.s.p.map((q) => q.o || q.n)).size > 1 &&
+                  btn('Split into parts', () =>
+                    mSet((q) => {
+                      q.D.splice(q.D.indexOf(o), 1, ...split3(o));
+                      MKS.obj = null;
+                    }),
+                  ),
+                btn('Delete', dropObj),
+              ),
+              MKS.swap && note('Now click another object below. It takes this place.'),
+            ),
+          o &&
+            G &&
+            sec(
+              'Colours of this object',
+              o.m.t === 'own' &&
+                G.slice(0, 24).map((g, i) =>
+                  row(
+                    g.n,
+                    el('input', {
+                      type: 'color',
+                      value: o.c[i] ?? g.c,
+                      ariaLabel: 'Colour: ' + g.n,
+                      oninput: (e) => {
+                        o.c[i] = e.target.value;
+                        touchLite();
+                      },
+                      onchange: mSnap,
+                    }),
+                  ),
+                ),
+              Object.keys(o.c).length > 0 &&
+                btns(
+                  btn('First colours again', () =>
+                    mSet(() => {
+                      o.c = {};
+                    }),
+                  ),
+                ),
+              el(
+                'details',
+                {
+                  open: MKS.more3,
+                  ontoggle: (e) => {
+                    if (e.target.open !== !!MKS.more3) {
+                      MKS.more3 = e.target.open;
+                      drawMaker();
+                    }
+                  },
+                },
+                el('summary', { textContent: 'Cover it with a material' }),
+                ...(MKS.more3
+                  ? [
+                      o.m.t !== 'own' &&
+                        btns(
+                          btn('Remove the material', () =>
+                            mSet(() => {
+                              o.m.t = 'own';
+                            }),
+                          ),
+                        ),
+                      ...material(o.m, 'Object material'),
+                    ]
+                  : []),
+              ),
+            ),
+          sec(
+            MKS.swap ? 'Choose the new object' : 'Add an object',
+            btns(
+              btn('3D text', () => addObj(thing(T3D('TANKI'), ...freeSpot()))),
+              btn('My picture in 3D', () =>
+                askPic(async (f) => {
+                  const i = await keepPic(f);
+                  addObj(thing({ k: 'pic', i }, ...freeSpot(), { d: 4 }));
+                }),
+              ),
+            ),
+            row(
+              'Kind',
+              el(
+                'select',
+                {
+                  ariaLabel: 'Kind of object',
+                  onchange: (e) => {
+                    MKS.shelf = e.target.value;
+                    drawMaker();
+                  },
+                },
+                SHELF3.map((n) => new Option(n, n, false, n === k)),
+              ),
+            ),
+            el(
+              'div',
+              { className: 'pick props' },
+              L.map((q) => src(q, nameOf3(q))),
+            ),
+          ),
+          sec(
+            'Blender and 3D files',
+            note(
+              'Download your tank, open it in Blender, change or add things, export it as glTF Binary (.glb) and open that file here. The tank’s own shape stays as it is.',
+            ),
+            btns(
+              btn('Download for Blender', async () => {
+                try {
+                  mkSay('Making the files…');
+                  save(await tankGlb(p), plainName(p.name || 'my-tank') + '.glb');
+                  mkSay('Saved. In Blender: File, Import, glTF 2.0.');
+                } catch (e) {
+                  console.error(e);
+                  mkSay('The download did not work. Try again.');
+                }
+              }),
+              btn('Open a 3D file', () => E('mk3d').click()),
+            ),
+          ),
+        ];
+      },
+      trees: () => {
+        const i = MKS.tree,
+          q = (p.TR[i] ??= TREE0());
+        return [
+          sec(
+            'Trees and bushes',
+            note('These stand on the battle map. Your changes show in the battle and in the final picture.'),
+            el(
+              'div',
+              { className: 'pick three' },
+              Object.entries(TREES).map(([k, n]) => {
+                const c = mk(200, 180),
+                  x = c.getContext('2d'),
+                  t = p.TR[k],
+                  b = btn(n, () => {
+                    MKS.tree = k;
+                    MKS.layer = null;
+                    drawMaker();
+                  });
+                c.dataset.tree = k;
+                if (t?.m !== 'none' && treeBase[k]) {
+                  const z = treePic(k, t),
+                    s2 = Math.min(190 / z.width, 170 / z.height);
+                  x.drawImage(z, 100 - (z.width * s2) / 2, 176 - z.height * s2, z.width * s2, z.height * s2);
+                }
+                b.prepend(c);
+                b.setAttribute('aria-pressed', k === String(i));
+                return b;
+              }),
+            ),
+          ),
+          sec(
+            'Change this one',
+            segs({ keep: 'Keep', pic: 'My picture', none: 'Remove' }, q.m, (v) => {
+              const up = () =>
+                askPic(async (f) => {
+                  const id = await keepPic(f);
+                  mSet(() => {
+                    q.m = 'pic';
+                    q.img = id;
+                  });
+                });
+              if (v === 'pic' && !PIX[q.img]) return up();
+              mSet(() => {
+                q.m = v;
+              });
+            }),
+            q.m === 'pic' &&
+              btns(
+                btn('Change the picture', () =>
+                  askPic(async (f) => {
+                    const id = await keepPic(f);
+                    mSet(() => {
+                      q.img = id;
+                    });
+                  }),
+                ),
+              ),
+            q.m !== 'none' && [
+              s('Size in the battle', q, 'sz', 30, 250, '%'),
+              row('Colour of the leaves', color('Colour of the leaves', q, 'col')),
+              s('Colour strength', q, 'tint', 0, 100, '%'),
+              s('Brightness', q, 'b', -80, 80),
+              s('Colour power', q, 's', 0, 250, '%'),
+              s('Contrast', q, 'c', 40, 200, '%'),
+            ],
+            btns(
+              btn('Same for all three', () =>
+                mSet(() => {
+                  for (const k of Object.keys(TREES)) p.TR[k] = copy(q);
+                }),
+              ),
+              btn('Normal again', () =>
+                mSet(() => {
+                  p.TR[i] = TREE0();
+                }),
+              ),
+            ),
+          ),
+          q.m !== 'none' &&
+            sec(
+              'Decorate',
+              s('Snow', q, 'snow', 0, 100, '%'),
+              s('Coloured lights', q, 'lights', 0, 100, '%'),
+              s('Flowers or confetti', q, 'dots', 0, 100, '%'),
+              row('Flower colour', color('Flower colour', q, 'dotc')),
+            ),
+          q.m !== 'none' && layersOf('Hang on the tree', q.L),
+        ];
+      },
     };
     const name = el('input', {
       type: 'text',
@@ -8257,11 +11935,18 @@
           btn('Cancel', () => closeMaker()),
           el('p', { id: 'mkMsg', role: 'status' }),
         ),
-        segs({ paint: 'Paint', frame: 'Frame', metal: 'Metal', look: 'Look', card: 'Card' }, MKS.tab, (v) => {
-          MKS.tab = v;
-          drawMaker();
-          E('pn').scrollTop = 0;
-        }),
+        segs(
+          { theme: 'Theme', paint: 'Paint', frame: 'Frame', metal: 'Metal', look: 'Look', obj: 'Objects', trees: 'Trees', card: 'Card' },
+          MKS.tab,
+          (v) => {
+            MKS.tab = v;
+            MKS.layer = null;
+            MKS.pin = 0;
+            drawMaker();
+            E('pn').scrollTop = 0;
+            draw3();
+          },
+        ),
       ),
       ...[MKS.tab === 'paint' && up, ...T3[MKS.tab]().flat(9)].filter(Boolean),
     );
@@ -8270,6 +11955,52 @@
       [...box.querySelectorAll('button,input,select')].find((q) => (q.ariaLabel || q.textContent) === key)?.focus({ preventScroll: true });
     cardSoon();
     barMine();
+    cardHands();
+  }
+  function cardHands() {
+    const c = E('mkCard');
+    if (!c) return;
+    let d = null;
+    const at = (e) => {
+      const r = c.getBoundingClientRect();
+      return [((e.clientX - r.left) / r.width) * 164, ((e.clientY - r.top) / r.height) * 105];
+    };
+    c.onpointerdown = (e) => {
+      const [X, Y] = at(e),
+        q = MKS.draft.card,
+        inside = (cx, cy, w, h, a, k) => {
+          const t = (-a * Math.PI) / 180,
+            x = (X - cx) / k,
+            y = (Y - cy) / k;
+          return Math.abs(x * Math.cos(t) - y * Math.sin(t)) < w / 2 && Math.abs(x * Math.sin(t) + y * Math.cos(t)) < h / 2;
+        },
+        l = [...q.L].reverse().find((l) => !l.hide && inside(82 + l.x * 2.5625, 52.5 + l.y * 2.5625, l.w * 2.5625, l.h * 2.5625, l.rot, 1));
+      if (l) d = { o: l, k: 1 / 2.5625, id: l.id };
+      else if (q.can !== 'none' && inside(51.5 + q.ct.x, 70 + q.ct.y, 43, 50, q.ct.r, q.ct.k / 100)) d = { o: q.ct, k: 1, pin: 'can' };
+      else if (q.brush && inside(103 + q.bt.x, 51 + q.bt.y, 27, 92, q.bt.r + 30, q.bt.k / 100)) d = { o: q.bt, k: 1, pin: 'brush' };
+      if (!d) return;
+      c.setPointerCapture(e.pointerId);
+      d.X = X;
+      d.Y = Y;
+    };
+    c.onpointermove = (e) => {
+      if (!d) return;
+      const [X, Y] = at(e);
+      d.o.x = r1(d.o.x + (X - d.X) * d.k);
+      d.o.y = r1(d.o.y + (Y - d.Y) * d.k);
+      d.X = X;
+      d.Y = Y;
+      d.m = 1;
+      touchLite();
+    };
+    c.onpointerup = () => {
+      if (!d) return;
+      if (d.id) MKS.layer = d.id;
+      else MKS.pin = d.pin;
+      d = null;
+      mSnap();
+      drawMaker();
+    };
   }
   const useMine = async (u) => {
       const id = await keepPic(u);
@@ -8283,7 +12014,8 @@
     },
     upload = () => askPic(useMine);
   /* the final picture: tank, name and garage card on a clean background */
-  const FIN = { bg: 'studio', card: true, name: true, back: true };
+  const FIN = { bg: 'studio', card: true, name: true, back: true, trees: undefined },
+    treesOn = (p) => FIN.trees ?? Object.keys(TREES).some((i) => !treeSame(p?.TR[i]));
   let shotR = null;
   function tankShot(w, h, yaw, pitch, z) {
     const o = { ...view3 },
@@ -8294,11 +12026,19 @@
     Object.assign(view3, { yaw, pitch, z });
     marks = false;
     draw3();
-    const c = mk(w, h);
-    c.getContext('2d').drawImage(c3, 0, 0, w, h);
+    const c = mk(w, h),
+      cx = c.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(c3, 0, 0, w, h);
+    const edge = [
+      [0, 0, w, 4],
+      [0, h - 4, w, 4],
+      [0, 0, 4, h],
+      [w - 4, 0, 4, h],
+    ].some((q) => cx.getImageData(...q).data.some((v, i) => i % 4 === 3 && v > 40));
     shotR = null;
     Object.assign(view3, o);
     marks = m;
+    if (edge && z > 0.4) return tankShot(w, h, yaw, pitch, z * 0.82);
     draw3();
     return c;
   }
@@ -8379,6 +12119,33 @@
       x.globalAlpha = 1;
       x.drawImage(t, a, q, b - a, e - q, L, T0, sw, sh);
     };
+    const tree = (i, X, Y, h) => {
+      const q = p?.TR[i];
+      if (!treeBase[i] || q?.m === 'none') return;
+      const t = treePic(i, q),
+        k = (h * (q?.sz ?? 100)) / 100 / t.height,
+        g = x.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0, '#0007');
+      g.addColorStop(1, '#0000');
+      x.save();
+      x.translate(X, Y - 6);
+      x.scale(t.width * k * 0.55, h * 0.09);
+      x.fillStyle = g;
+      x.beginPath();
+      x.arc(0, 0, 1, 0, 7);
+      x.fill();
+      x.restore();
+      x.drawImage(t, X - (t.width * k) / 2, Y - t.height * k, t.width * k, t.height * k);
+    };
+    if (treesOn(p)) {
+      tree(11, 250, 700, 430);
+      tree(4, 520, 610, 190);
+      tree(17, 1120, 600, 130);
+      if (!FIN.back) {
+        tree(11, 1640, 660, 470);
+        tree(17, 1420, 640, 150);
+      }
+    }
     const wide = FIN.back || (FIN.card && p);
     stand(tankShot(2600, 2000, view3.yaw, clamp(view3.pitch, 0.1, 0.9), 1.05), wide ? 70 : 260, 150, wide ? 1180 : 1400, 800);
     if (FIN.back) stand(tankShot(1700, 1300, view3.yaw + Math.PI, clamp(view3.pitch, 0.25, 0.9), 1.05), 1310, 110, 540, 370);
@@ -8399,8 +12166,11 @@
     }
     return c;
   }
-  function showFinal() {
+  async function showFinal() {
     mSnap();
+    await treesReady();
+    for (let i = 0; i < 40 && objectsOn(mineOf(garage.paint)).some((o) => !bakeObj(o, mineOf(garage.paint))); i++)
+      await new Promise((r) => setTimeout(r, 100));
     let d = E('mkFinal');
     if (!d) {
       d = el('dialog', { id: 'mkFinal', ariaLabel: 'Final picture' });
@@ -8425,7 +12195,7 @@
           { className: 'check' },
           el('input', {
             type: 'checkbox',
-            checked: FIN[k],
+            checked: k === 'trees' ? treesOn(mineOf(id)) : FIN[k],
             onchange: (e) => {
               FIN[k] = e.target.checked;
               draw();
@@ -8468,6 +12238,7 @@
         tk('Name', 'name'),
         tk('Back view', 'back'),
         mineOf(id) && tk('Garage card', 'card'),
+        tk('Trees', 'trees'),
         el('span', { className: 'grow' }),
         btn('Close', () => d.close()),
         btn('Save picture', () => out.toBlob((b) => save(b, plainName(TX[id].name) + '.png')), { className: 'go', autofocus: true }),
@@ -8498,6 +12269,7 @@
           ),
         ],
         [`${n}/paint.png`, await png(TX[id].pic)],
+        [`${n}/tank-3d.glb`, await bytes(await tankGlb(p))],
         [`${n}/paint-file.json`, new TextEncoder().encode(JSON.stringify(packMine(p)))],
       ];
     for (const k of ['t', 'h']) out.push(...(await itemFiles(tankId(k), `${n}/${k === 't' ? 'turret' : 'hull'}/`)));
@@ -8541,23 +12313,40 @@
     e.target.value = '';
     if (f) readMine(f);
   };
+  E('mk3d').onchange = (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (f) open3(f);
+  };
+  const open3 = async (f) => {
+    try {
+      if (!MKS.open) await openMaker();
+      mkSay('Opening the 3D file…');
+      await import3(f);
+    } catch (e) {
+      console.warn(e);
+      mkSay(e.say ?? 'That 3D file could not be opened.');
+    }
+  };
   const mineFile = (f) =>
-    /\.json$/i.test(f.name)
-      ? readMine(f)
-      : f.type.startsWith('image/')
-        ? picFile(f, async (u) => {
-            try {
-              await useMine(u);
-            } catch (e) {
-              console.warn(e);
-              (MKS.open
-                ? mkSay
-                : (t) => {
-                    E('pnMsg').textContent = t;
-                  })('Could not read that picture.');
-            }
-          })
-        : (E('pnMsg').textContent = 'Use a PNG, JPG or WebP picture.');
+    /\.(glb|gltf|obj|stl)$/i.test(f.name)
+      ? open3(f)
+      : /\.json$/i.test(f.name)
+        ? readMine(f)
+        : f.type.startsWith('image/')
+          ? picFile(f, async (u) => {
+              try {
+                await useMine(u);
+              } catch (e) {
+                console.warn(e);
+                (MKS.open
+                  ? mkSay
+                  : (t) => {
+                      E('pnMsg').textContent = t;
+                    })('Could not read that picture.');
+              }
+            })
+          : (E('pnMsg').textContent = 'Use a PNG, JPG or WebP picture.');
   const mineState = () => ({ list: MKS.list, draft: MKS.draft, open: MKS.open, id: MKS.id, from: MKS.from });
   async function mineBack(s) {
     for (const q of Array.isArray(s?.list) ? s.list : [])
@@ -8585,6 +12374,408 @@
         MKS.open = false;
       }
     shelve();
+  }
+
+  /* ---------- themes for events ---------- */
+  const scatter = (L, cols, n = 14, size = 11, seed = 'a') => {
+    const R = rngOf(seed + L),
+      g = Math.ceil(Math.sqrt(n)),
+      o = [];
+    for (let i = 0; i < n; i++) {
+      const [k, v] = L[i % L.length].split(':'),
+        w = size * (0.7 + R() * 0.6);
+      o.push(
+        newLayer(k, {
+          name: k === 'shape' ? SHAPES[v][0] : iconName(v),
+          [k === 'shape' ? 'sh2' : 'ic']: v,
+          x: (((i % g) + 0.5) / g - 0.5) * 58 + R() * 4 - 2,
+          y: ((Math.floor(i / g) + 0.5) / Math.ceil(n / g) - 0.5) * 58 + R() * 4 - 2,
+          w,
+          h: w,
+          rot: Math.round(R() * 60 - 30),
+          c: cols[i % cols.length],
+          over: true,
+        }),
+      );
+    }
+    return o;
+  };
+  const P3D = (m) => ({ k: 'set', m }),
+    T3D = (t) => ({ k: 'text', t, f: 1 }),
+    nextYear = () => {
+      const d = new Date();
+      return String(d.getFullYear() + (d.getMonth() > 5 ? 1 : 0));
+    },
+    metal2 = (t, o = {}) => ({ ...mat0(), t, ...o });
+  const BACKL = [-0.62, -0.82],
+    BACKR = [0.62, -0.82],
+    FRL = [-0.66, 0.62],
+    FRR = [0.66, 0.62],
+    treesAll = (o, b = {}) => ({ 4: { ...o, ...b }, 11: { ...o }, 17: { ...o, ...b } });
+  const THEMES = {
+    // name, colours, object on the button, paint, objects [what, turret or hull, left-right, back-front, more], trees, card
+    carnival: [
+      'Carnival',
+      '#ff7a00',
+      '#7a1fa8',
+      'mask',
+      () => ({
+        col: '#ff9a1f',
+        L: scatter(
+          ['shape:star5', 'shape:circle', 'shape:diamond', 'shape:burst'],
+          ['#ff2f7e', '#19c37d', '#7a1fa8', '#ffe14a', '#1466d8'],
+          16,
+          11,
+        ),
+        fr: { m: metal2('polished-gold') },
+      }),
+      [
+        [P3D('feathers'), 't', 0, -0.55, { sc: 120 }],
+        [P3D('mask'), 'h', 0, 0.72, { sc: 78, rx: -14 }],
+        [P3D('drum'), 'h', ...BACKL, { sc: 82 }],
+        [P3D('maraca'), 'h', ...BACKR, { sc: 88, rz: -18 }],
+        [P3D('confetti'), 'h', 0, -0.8, { sc: 100 }],
+      ],
+      treesAll({ dots: 45, dotc: '#ff3d9a', lights: 30 }),
+      { can: 'label', wood: '#7a1fa8' },
+    ],
+    halloween: [
+      'Halloween',
+      '#2a1a3d',
+      '#f07a13',
+      'pumpkin',
+      () => ({
+        col: '#26163a',
+        L: [...scatter(['shape:star4', 'shape:triangle'], ['#f07a13', '#6b2fa0', '#f07a13'], 12, 10, 'h')],
+        fr: { m: metal2('shipwreck', { col: '#f07a13', tint: 30 }) },
+        fit: { wear: 34 },
+      }),
+      [
+        [P3D('witch-hat'), 't', 0, -0.2, { sc: 92, ry: 20 }],
+        [P3D('pumpkin'), 'h', ...FRL, { sc: 72, ry: -12 }],
+        [P3D('pumpkin'), 'h', ...BACKR, { sc: 92, ry: 150 }],
+        [P3D('grave'), 'h', ...BACKL, { sc: 74, ry: 170 }],
+        [P3D('ghost'), 'h', ...FRR, { sc: 58, ry: 12 }],
+        [P3D('bat'), 't', 0.75, 0.1, { sc: 62, up: 46, ry: 30 }],
+      ],
+      treesAll({ col: '#6a4a86', tint: 72, b: -20, lights: 0 }, { col: '#c2621a', tint: 60 }),
+      { m: metal2('shipwreck'), wood: '#2a1a3d' },
+    ],
+    christmas: [
+      'Christmas',
+      '#b3131f',
+      '#1f7a3a',
+      'santa-hat',
+      () => ({
+        col: '#b3131f',
+        L: scatter(
+          ['icon:snow', 'shape:star5', 'shape:circle'].filter((q) => q !== 'icon:snow' || ICON.snow),
+          ['#ffffff', '#ffd23c', '#ffffff'],
+          14,
+          8,
+          'x',
+        ),
+        fr: { m: metal2('silver') },
+      }),
+      [
+        [P3D('santa-hat'), 't', 0, -0.15, { sc: 112 }],
+        [P3D('xmas-tree'), 'h', ...BACKL, { sc: 82 }],
+        [P3D('present'), 'h', ...BACKR, { sc: 86, ry: 15 }],
+        [P3D('present'), 'h', ...FRL, { sc: 58, ry: -20, c: { 0: '#1f7a3a' } }],
+        [P3D('candy-cane'), 'h', ...FRR, { sc: 66, ry: 200, rz: -8 }],
+        [P3D('lights'), 'h', 0, 0.86, { sc: 72 }],
+      ],
+      treesAll({ snow: 75, lights: 45 }, { lights: 0 }),
+      { m: metal2('silver'), wood: '#1f7a3a' },
+    ],
+    newyear: [
+      'New Year',
+      '#101c4a',
+      '#ffd23c',
+      'disco-ball',
+      () => ({
+        col: '#101c4a',
+        L: scatter(['shape:star4', 'shape:star5', 'shape:circle'], ['#ffd23c', '#ffffff', '#4fd2ff'], 16, 8, 'n'),
+        fr: { m: metal2('polished-gold') },
+        me: { m: 'new', k: 85, m2: metal2('polished-gold') },
+      }),
+      [
+        [T3D(nextYear()), 't', 0, -0.3, { sc: 105, d: 10 }],
+        [P3D('champagne'), 'h', ...BACKL, { sc: 72 }],
+        [P3D('disco-ball'), 'h', ...BACKR, { sc: 82 }],
+        [P3D('rocket'), 'h', ...FRR, { sc: 55 }],
+        [P3D('burst'), 'h', ...FRL, { sc: 60 }],
+      ],
+      treesAll({ lights: 80, b: -10 }),
+      { m: metal2('polished-gold'), wood: '#101c4a' },
+    ],
+    love: [
+      'Valentine’s Day',
+      '#ff5f8f',
+      '#c8102e',
+      'heart',
+      () => ({
+        col: '#ff7fa6',
+        L: scatter(['shape:heart'], ['#c8102e', '#ffffff', '#ff2f6e'], 14, 12, 'v'),
+        fr: { m: metal2('rose-gold') },
+      }),
+      [
+        [P3D('heart'), 't', 0, -0.2, { sc: 105 }],
+        [P3D('rose'), 'h', ...BACKL, { sc: 90 }],
+        [P3D('rose'), 'h', -0.3, -0.85, { sc: 76, ry: 60, c: { 0: '#ff7fb0' } }],
+        [P3D('present'), 'h', ...BACKR, { sc: 76, c: { 0: '#ff5f8f', 1: '#ffffff' } }],
+        [P3D('heart'), 'h', ...FRL, { sc: 52, rz: 12, c: { 0: '#ff7fb0' } }],
+        [P3D('heart'), 'h', ...FRR, { sc: 52, rz: -12, c: { 0: '#ff7fb0' } }],
+      ],
+      treesAll({ dots: 75, dotc: '#ff8fc3', col: '#8fb85a', tint: 30 }),
+      { m: metal2('rose-gold'), wood: '#c8102e' },
+    ],
+    easter: [
+      'Easter',
+      '#8fd6ff',
+      '#ff9fd0',
+      'egg',
+      () => ({
+        col: '#a9e3ff',
+        L: scatter(['shape:circle', 'shape:star4', 'shape:circle'], ['#ff9fd0', '#fff07a', '#a8f08a'], 16, 9, 'e'),
+        fr: { m: metal2('silver') },
+      }),
+      [
+        [P3D('bunny-ears'), 't', 0, -0.1, { sc: 96 }],
+        [P3D('egg'), 'h', ...BACKL, { sc: 84 }],
+        [P3D('egg'), 'h', ...BACKR, { sc: 84, c: { 0: '#8fd6ff' } }],
+        [P3D('egg'), 'h', ...FRL, { sc: 58, rz: 14, c: { 0: '#c9a2ff' } }],
+        [P3D('flower'), 'h', ...FRR, { sc: 74 }],
+      ],
+      treesAll({ dots: 60, dotc: '#fff2a0', b: 10 }),
+      { wood: '#ff9fd0' },
+    ],
+    junina: [
+      'Festa Junina',
+      '#c8102e',
+      '#ffd23c',
+      'campfire',
+      () => ({
+        col: '#c8102e',
+        L: [
+          [-16, -16],
+          [16, 16],
+        ].map(([x, y]) => newLayer('shape', { name: 'Square', sh2: 'square', x, y, w: 32, h: 32, c: '#ffd23c', over: true })),
+        sc: 45,
+        fr: { m: metal2('walnut') },
+      }),
+      [
+        [P3D('straw-hat'), 't', 0, -0.1, { sc: 96 }],
+        [P3D('campfire'), 'h', ...BACKL, { sc: 78 }],
+        [P3D('balloons'), 'h', ...BACKR, { sc: 74 }],
+        [P3D('bunting'), 'h', 0, 0.8, { sc: 68 }],
+      ],
+      treesAll({ dots: 40, dotc: '#ffd23c', lights: 40 }),
+      { m: metal2('walnut'), wood: '#e3bd62' },
+    ],
+    birthday: [
+      'Birthday',
+      '#2f7bff',
+      '#ff4f8b',
+      'cake',
+      () => ({
+        col: '#2f7bff',
+        L: scatter(['shape:circle', 'shape:star5', 'shape:rounded'], ['#ffd23c', '#ff4f8b', '#ffffff', '#19c37d'], 16, 9, 'b'),
+        fr: { m: metal2('silver') },
+      }),
+      [
+        [P3D('cake'), 't', 0, -0.15, { sc: 84 }],
+        [P3D('balloons'), 'h', ...BACKL, { sc: 82 }],
+        [P3D('balloons'), 'h', ...BACKR, { sc: 82, ry: 120 }],
+        [P3D('present'), 'h', ...FRL, { sc: 56 }],
+        [P3D('party-hat'), 'h', ...FRR, { sc: 62 }],
+      ],
+      treesAll({ lights: 60, dots: 20, dotc: '#ffd23c' }),
+      { can: 'label', wood: '#ff4f8b' },
+    ],
+    football: [
+      'Football',
+      '#f7d21a',
+      '#1a8f3c',
+      'football',
+      () => ({
+        col: '#f7d21a',
+        L: [newLayer('shape', { name: 'Square', sh2: 'square', x: -16, y: 0, w: 32, h: 64, c: '#1a8f3c', over: true })],
+        sc: 60,
+        fr: { m: metal2('plate') },
+      }),
+      [
+        [P3D('trophy'), 't', 0, -0.15, { sc: 92 }],
+        [P3D('football'), 'h', ...FRL, { sc: 56 }],
+        [P3D('football'), 'h', ...BACKR, { sc: 78 }],
+        [P3D('horns'), 'h', ...BACKL, { sc: 70, c: { 0: '#1466d8' } }],
+      ],
+      treesAll({ dots: 35, dotc: '#f7d21a' }),
+      { wood: '#1a8f3c' },
+    ],
+    summer: [
+      'Summer',
+      '#19b8d8',
+      '#ffd23c',
+      'palm',
+      () => ({
+        col: '#19b8d8',
+        L: scatter(['shape:circle', 'shape:burst', 'shape:half'], ['#ffd23c', '#ffffff', '#ff7a4a'], 12, 12, 's'),
+        fr: { m: metal2('brushed-steel') },
+      }),
+      [
+        [P3D('sunglasses'), 't', 0, 0.25, { sc: 100 }],
+        [P3D('palm'), 'h', ...BACKL, { sc: 104 }],
+        [P3D('flower'), 'h', ...BACKR, { sc: 84 }],
+        [P3D('cactus'), 'h', ...FRR, { sc: 54 }],
+      ],
+      treesAll({ b: 14, s: 150 }),
+      { wood: '#ffd23c' },
+    ],
+    autumn: [
+      'Autumn',
+      '#a8551c',
+      '#e8a02a',
+      'straw-hat',
+      () => ({
+        col: '#a8551c',
+        L: scatter(['shape:hexa', 'shape:diamond'], ['#e8a02a', '#7a2f14', '#d8701f'], 14, 12, 'o'),
+        fr: { m: metal2('hammered-copper') },
+        fit: { wear: 28 },
+      }),
+      [
+        [P3D('straw-hat'), 't', 0, -0.1, { sc: 92 }],
+        [P3D('pumpkin'), 'h', ...BACKL, { sc: 80, c: { 2: '#c65d0c' } }],
+        [P3D('campfire'), 'h', ...BACKR, { sc: 66 }],
+      ],
+      treesAll({ col: '#d8701f', tint: 78 }, { col: '#b8341a', tint: 70 }),
+      { wood: '#7a2f14' },
+    ],
+    army: [
+      'Army',
+      '#55613a',
+      '#22281a',
+      'sandbags',
+      () => ({ base: 'tex', tx: 'orchard', fr: { w: 6, m: metal2('plate') }, fit: { wear: 45, grain: 30 } }),
+      [
+        [P3D('antenna'), 't', -0.55, -0.5, { sc: 100 }],
+        [P3D('siren'), 't', 0.5, -0.4, { sc: 62 }],
+        [P3D('sandbags'), 'h', 0, -0.86, { sc: 92, ry: 180 }],
+        [P3D('ammo-box'), 'h', ...FRR, { sc: 56 }],
+        [P3D('spikes'), 'h', 0, 0.92, { sc: 74, rx: 60 }],
+      ],
+      treesAll({ b: -12 }),
+      { m: metal2('tread-plate') },
+    ],
+  };
+  const themeDesign = (k) => {
+    const [name, , , , f, D, TR, card] = THEMES[k];
+    return tidyMine({
+      ...f(),
+      name,
+      D: D.map(([s, on, x, z, o = {}]) => {
+        const { up = 0, ...q } = o,
+          t = thing(s, on, x, z, q);
+        t.sc = Math.round(t.sc * (on === 'h' && Math.abs(x) > 0.1 ? 1.5 : 1.15));
+        t.y += up;
+        return t;
+      }),
+      TR,
+      card,
+    });
+  };
+  const useParts = (from, W) =>
+    mSet((p) => {
+      const n = copy(from);
+      if (W.paint)
+        for (const k of ['base', 'col', 'img', 'tx', 'lie', 'mir', 'sc', 'rot', 'ox', 'oy', 'b', 's', 'c', 'L', 'fr', 'me', 'fit'])
+          p[k] = n[k];
+      if (W.obj) p.D = n.D.map((o) => ({ ...o, id: nid() }));
+      if (W.trees) p.TR = n.TR;
+      if (W.card) p.card = n.card;
+      MKS.obj = MKS.layer = null;
+    });
+  const freeSpot = () => {
+    const S = [
+        ['t', 0, -0.1],
+        ['h', -0.62, 0.6],
+        ['h', 0.62, 0.6],
+        ['h', -0.62, -0.75],
+        ['h', 0.62, -0.75],
+        ['h', 0, 0.75],
+        ['h', 0, -0.8],
+        ['h', -0.7, 0],
+        ['h', 0.7, 0],
+        ['t', 0, -0.7],
+      ],
+      D = objectsOn(MKS.draft),
+      free = S.find(([on, x, z]) => {
+        const a = spotAt(on, x, z);
+        return !D.some((o) => o.on === on && Math.hypot(o.x - a.x, o.z - a.z) < 45);
+      });
+    return free ?? S[0];
+  };
+  const addObj = (o) => {
+      mSet((p) => {
+        p.D.push(o);
+      }, false);
+      MKS.obj = o.id;
+      MKS.tab = 'obj';
+      drawMaker();
+      draw3();
+    },
+    objNow = () => MKS.draft?.D.find((o) => o.id === MKS.obj),
+    twinObj = (side) => {
+      const o = objNow();
+      if (!o) return;
+      settle(o);
+      const n = { ...copy(o), id: nid(), lock: false };
+      if (side) {
+        n.x = -o.x;
+        n.ry = -o.ry;
+        n.rz = -o.rz;
+        n.sx = -o.sx;
+      } else n.x += 18;
+      addObj(n);
+    },
+    dropObj = () => {
+      const o = objNow();
+      if (!o) return;
+      MKS.obj = null;
+      mSet((p) => {
+        p.D = p.D.filter((q) => q !== o);
+      });
+      draw3();
+    };
+  function objKey(e, k) {
+    if (MKS.tab !== 'obj') return;
+    const o = objNow();
+    if (!o) return;
+    if (k === 'escape') {
+      MKS.obj = null;
+      drawMaker();
+      return draw3();
+    }
+    if (o.lock) return;
+    if (k === 'delete' || k === 'backspace') {
+      e.preventDefault();
+      return dropObj();
+    }
+    const s = e.shiftKey ? 10 : 2,
+      d = { arrowleft: ['x', s], arrowright: ['x', -s], arrowup: ['z', s], arrowdown: ['z', -s], pageup: ['y', s], pagedown: ['y', -s] }[k];
+    if (!d) return;
+    e.preventDefault();
+    settle(o);
+    o[d[0]] = r1(o[d[0]] + d[1]);
+    touchLite();
+    clearTimeout(objKey.t);
+    objKey.t = setTimeout(drawMaker, 400);
+  }
+  function touchLite() {
+    paint3();
+    cardSoon();
+    clearTimeout(mTimer);
+    mTimer = setTimeout(mSnap, 350);
   }
   /* files: a picture and the files the game uses */
   const solid = (c, bg) => {
@@ -8737,6 +12928,34 @@
     return openRoom(key === 'gold' ? goldRoom() : `b/${l.id}/0`);
   };
   studio.world = {
+    deco: async () => {
+      const p = mineOf(garage.paint);
+      if (!p) return null;
+      await treesReady();
+      let D = [];
+      for (let i = 0; i < 60; i++) {
+        D = objectsOn(p).map((o) => [o, bakeObj(o, p)]);
+        if (D.every((q) => q[1])) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const by = new Map();
+      for (const [o, b] of D)
+        for (const q of b ?? []) {
+          const k = [o.on, noPic(q.pic), q.e, q.cut].join();
+          let g = by.get(k);
+          if (!g) by.set(k, (g = { on: o.on, pic: q.pic, no: noPic(q.pic), e: q.e, cut: q.cut, wall: q.wall, v: [] }));
+          g.v.push(q.v);
+        }
+      return {
+        list: [...by.values()],
+        stamp: D.flatMap((q) => (q[1] ?? []).map((z) => z.no)).join(),
+        trees: Object.fromEntries(
+          Object.keys(TREES)
+            .filter((i) => !treeSame(p.TR[i]))
+            .map((i) => [i, p.TR[i].m === 'none' ? null : { c: treePic(i, p.TR[i]), s: p.TR[i].sz / 100 }]),
+        ),
+      };
+    },
     get maker() {
       return MKS;
     },
@@ -8872,6 +13091,7 @@
               d[k] = { pic: id };
             }
       for (const [k, c] of Object.entries(PIX)) if (box.includes(`"${k}"`)) use.set('gold:' + k, c);
+      for (const [k, a] of Object.entries(MESH)) if (box.includes(`"${k}"`)) use.set('mesh:' + k, a);
       const state = {
           v: 1,
           cur,
@@ -8966,6 +13186,7 @@
           try {
             const v = await open(id);
             if (id.startsWith('gold:')) PIX[id.slice(5)] = v;
+            else if (id.startsWith('mesh:')) MESH[id.slice(5)] = v;
             else {
               made.set(id, v);
               picIds.set(v, id);

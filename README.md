@@ -4,9 +4,26 @@ Design tool for Tanki Online event boxes, gold boxes, drop zones, tanks and pain
 
 New here? Open the app and click **How to use** in the side bar.
 
-## Make your own paint
+## Design your own tank
 
-Open **Paints** and click **Make my own paint**. Upload a picture or pick a colour, choose the metal frame and the metal parts, give it a name and save it. **Save to a file** makes a file you can send to someone else, who opens it with **Open a paint file**.
+Open **Paints** and click **Design my own tank**. Give it a name and save it. Everything can be undone.
+
+- **Theme**: ready looks for Carnival, Halloween, Christmas, New Year and other events. Tick what a theme may change. Designs you saved work as themes too.
+- **Paint, Frame, Metal, Look**: your own picture or colour, the metal frame, the metal parts and the wear.
+- **Objects**: 3D things on the tank. Drag them in the 3D view, or use the sliders to move, turn, resize and stretch. Each one can be replaced, copied, coloured, hidden, locked or deleted.
+- **Trees**: change, decorate, replace or remove the tree and the two bushes of the battle map (tree-05, tree-12 and tree-18).
+- **Card**: the garage picture. Remove the paint can, put your own picture in its place, and move or resize everything.
+
+### Work with Blender
+
+1. In **Objects**, click **Download for Blender**.
+2. In Blender: File, Import, glTF 2.0. Move, change, add or delete objects. Leave the names of the tank and the objects as they are.
+3. File, Export, glTF 2.0, with the format glTF Binary (.glb) and Compression off.
+4. Back on the page, click **Open a 3D file**.
+
+Any other .glb, .gltf, .obj or .stl file is added as a new object, up to 300,000 triangles. The shape of the tank itself does not change.
+
+**Save to a file** makes a file you can send to someone else, who opens it with the button for opening a file on the same page.
 
 ## Use it without internet
 
